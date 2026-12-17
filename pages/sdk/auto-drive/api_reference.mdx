@@ -2,114 +2,224 @@
 
 ## Overview
 
-Auto-Drive provides REST APIs for interacting with the Autonomys decentralized storage network. The APIs handle file operations, metadata management, and subscription services.
+The Auto-Drive REST API uploads, lists, shares and downloads files on the Autonomys network. If you use JavaScript or TypeScript, the [SDK](/sdk/auto-drive/overview_setup) makes these calls for you. Use the API directly from any other language.
+
+This page covers the endpoints most apps need. For every parameter and response, see the complete documentation below.
 
 ## API Documentation
 
-The complete API documentation with all function signatures is available [here](https://mainnet.auto-drive.autonomys.xyz/api/docs).
+The complete API documentation is available [here](https://mainnet.auto-drive.autonomys.xyz/api/docs). You can also download it as an [OpenAPI file](https://mainnet.auto-drive.autonomys.xyz/api/docs/raw), for example to generate a client.
 
 ![Auto-Drive-API-1](/developers/Auto-Drive-API-1.png)
 
-## API Endpoints Structure
-
-The API is organized into several main categories:
-
-### Subscriptions Endpoints
-- Manage your account subscription and view usage statistics
-- `GET /subscriptions/info` - Get subscription information
-- `GET /subscriptions/credits` - Check pending upload/download credits
-
-### Upload Endpoints
-- Progress tracking and upload management
-- `POST /uploads/file` - Upload single files
-- `POST /uploads/folder` - Upload folders and directories
-- `POST /uploads/multipart` - Multipart uploads for large files
-
-### Objects Endpoints
-- Object metadata management and access control
-- `GET /objects` - List your uploaded objects
-- `GET /objects/search` - Search objects by name or CID
-- `POST /objects/{cid}/share` - Share an object with another user, by their [Public ID](/auto_drive/public_id)
-
-### Download Endpoints
-- Support for password-protected downloads
-- `GET /downloads/{cid}` - Download files by CID
-- `GET /downloads/stream/{cid}` - Streaming downloads
-
 ## Base URLs
 
-- **Mainnet**: `https://mainnet.auto-drive.autonomys.xyz`
+| Service | Base URL | Used for |
+|---|---|---|
+| **Auto-Drive API** | `https://mainnet.auto-drive.autonomys.xyz/api` | Everything except downloads |
+| **Download Gateway** | `https://public.auto-drive.autonomys.xyz/api` | `/downloads` endpoints |
+
+Both end in `/api`. Without it, requests get a `404`.
 
 ## Authentication
 
-All API requests require authentication using one of these methods:
+### API Key
 
-### API Key Authentication (Recommended)
-Include your API key in the request headers:
+Send your [API key](/sdk/auto-drive/create_api_key) in two headers:
 
 ```http
 Authorization: Bearer your-api-key
 X-Auth-Provider: apikey
 ```
 
-### JWT Token Authentication
-For advanced use cases, JWT tokens are supported:
+Personal API keys have full access. [Organization API keys](/auto_drive/organizations/api_keys) can be limited to scopes. A key gets a `403` outside its scopes.
+
+### Access Token
+
+A few organization endpoints need a signed-in person and refuse API keys. They take the access token that Auto-Drive issues at sign-in, which lasts an hour:
 
 ```http
-Authorization: Bearer your-jwt-token
-X-Auth-Provider: jwt
+Authorization: Bearer your-access-token
+X-Auth-Provider: custom-jwt
 ```
+
+See [Calling the API](/auto_drive/organizations#calling-the-api) for when you need one.
 
 > **Security Note:** Keep your API keys secure and never share them with unauthorized parties.
 
-## Auto-Drive Services
+## Endpoints
 
-Auto-Drive consists of two main services:
+Endpoints marked **No** work without a key.
 
-### 1. Auto-Drive Storage API
-Handles all file operations and object management:
-- **File uploads** (single and multipart)
-- **Object metadata management** 
-- **Access control and permissions**
-- **Subscription management**
+### Account
 
-### 2. Auto-Drive Download Gateway
-Provides optimized file download capabilities:
-- **Direct file downloads**
-- **Asynchronous downloads**
-- **Bandwidth optimization**
+| Endpoint | What it does | Key |
+|---|---|:---:|
+| `GET /accounts/@me` | Get your account, its limits and the credits left | Yes |
+| `GET /accounts/{accountId}/usage-report` | Get uploads, downloads and credits for a range of dates | Yes |
 
+For the usage report, `accountId` is the `id` from `/accounts/@me`. See [an example](/auto_drive/organizations/end_user_limits#see-what-each-person-used).
 
-## Response Format
+### Uploads
 
-All API responses follow a consistent JSON format with appropriate HTTP status codes. Error responses include detailed error messages to help with debugging.
+| Endpoint | What it does | Key |
+|---|---|:---:|
+| `POST /uploads/file` | Create a file upload | Yes |
+| `POST /uploads/file/{uploadId}/chunk` | Send one part of the file | Yes |
+| `POST /uploads/{uploadId}/complete` | Finish the upload and get its CID | Yes |
+| `GET /uploads/{uploadId}` | See which parts have arrived, to resume an upload | Yes |
+| `POST /uploads/folder` | Create a folder upload | Yes |
+| `POST /uploads/folder/{uploadId}/file` | Create a file upload inside a folder upload | Yes |
 
-## Rate Limits
+See [Upload a File](#upload-a-file) for an example.
 
-API usage is subject to your subscription limits:
-- **Upload limit**: 100MB per month (default)
-- **Download limit**: 5GB per month (default)
+### Objects
 
-Check your current limits using the subscription endpoints or in the Auto-Drive dashboard.
+An object is a file or folder you uploaded. `{cid}` is its CID.
 
-## Making Direct API Calls
+| Endpoint | What it does | Key |
+|---|---|:---:|
+| `GET /objects/roots?scope=user` | List your files and folders | Yes |
+| `GET /objects/roots/shared` | List what others shared with you | Yes |
+| `GET /objects/roots/deleted` | List your trash | Yes |
+| `GET /objects/search?cid={text}&scope=user` | Search your files by name or CID | Yes |
+| `GET /objects/{cid}` | Get an object's metadata and upload status | No |
+| `GET /objects/{cid}/summary` | Get its name, type, size and status | No |
+| `GET /objects/{cid}/metadata` | Get its metadata only | No |
+| `GET /objects/{cid}/status` | See how much of it is on the network | No |
+| `POST /objects/{cid}/share` | Share it with another user, by their [Public ID](/auto_drive/public_id) | Yes |
+| `POST /objects/{cid}/delete` | Move it to the trash | Yes |
+| `POST /objects/{cid}/restore` | Take it out of the trash | Yes |
+| `POST /objects/{cid}/publish` | Create a public download ID for it | Yes |
+| `POST /objects/{cid}/unpublish` | Remove its public download ID | Yes |
+| `GET /objects/{id}/public` | Download a published object, by its public download ID | No |
 
-You can make direct HTTP requests to the API endpoints:
+> **Add `scope=user` to see only your own files.** Without it, `/objects/roots` and `/objects/search` return files from everyone on Auto-Drive.
+
+The lists take `limit` and `offset`, and answer with `rows` and `totalCount`.
+
+Deleting hides an object on Auto-Drive. Its data stays on the network.
+
+### Downloads
+
+These use the Download Gateway's base URL.
+
+| Endpoint | What it does | Key |
+|---|---|:---:|
+| `GET /downloads/{cid}` | Download a file | Only over 100 MiB |
+| `GET /downloads/{cid}/status` | See whether a file is cached, so it downloads quickly | No |
+| `POST /downloads/async/{cid}` | Prepare a large file in the background | Yes |
+| `GET /downloads/async/{downloadId}` | See how far the preparation is | Yes |
+| `GET /downloads/async/@me` | List your background downloads | Yes |
+| `POST /downloads/async/{downloadId}/dismiss` | Remove one from that list | Yes |
+
+To download part of a file, send a `Range` header. Once a background download is `completed`, get the file with `GET /downloads/{cid}`.
+
+Files you encrypted are downloaded encrypted. The SDK can decrypt them, or see the [encryption specification](/sdk/auto-drive/encryption).
+
+### Credits
+
+| Endpoint | What it does | Key |
+|---|---|:---:|
+| `GET /intents/price` | Get the current storage price | No |
+| `GET /intents/contract` | Get the payment contract's address and ABI | No |
+| `POST /intents` | Start a purchase at a locked price | Yes |
+| `GET /intents/{id}` | Get a purchase's status | Yes |
+| `POST /intents/{id}/watch` | Submit the payment's transaction hash | Yes |
+
+Only accounts that sign in with Google can buy credits. For other accounts, and without a key, the last three answer `404`.
+
+See [Pay with AI3 & USDC](/sdk/auto-drive/pay_with_ai3) for the whole flow.
+
+### Organizations
+
+Partner organizations have endpoints for their [members](/auto_drive/organizations/members#api-requests), [API keys](/auto_drive/organizations/api_keys#api-requests), [limits](/auto_drive/organizations/end_user_limits#api-requests) and [end users](/auto_drive/organizations/sign_up_end_users#what-an-admin-can-request).
+
+## Upload a File
+
+An upload takes three requests: create it, send the file, and complete it. These examples use [jq](https://jqlang.org/) to read the upload's ID.
 
 ```bash
-# Example: Get subscription info
-curl -X GET "https://mainnet.auto-drive.autonomys.xyz/subscriptions/info" \
-  -H "Authorization: Bearer your-api-key" \
+API="https://mainnet.auto-drive.autonomys.xyz/api"
+
+# 1. Create the upload
+UPLOAD_ID=$(curl -s -X POST "$API/uploads/file" \
+  -H "Authorization: Bearer $API_KEY" \
+  -H "X-Auth-Provider: apikey" \
+  -H "Content-Type: application/json" \
+  -d '{ "filename": "report.pdf", "mimeType": "application/pdf", "uploadOptions": null }' \
+  | jq -r .id)
+
+# 2. Send the file
+curl -X POST "$API/uploads/file/$UPLOAD_ID/chunk" \
+  -H "Authorization: Bearer $API_KEY" \
+  -H "X-Auth-Provider: apikey" \
+  -F "file=@report.pdf" \
+  -F "index=0"
+
+# 3. Complete the upload
+curl -X POST "$API/uploads/$UPLOAD_ID/complete" \
+  -H "Authorization: Bearer $API_KEY" \
   -H "X-Auth-Provider: apikey"
 ```
 
-```bash
-# Example: Upload a file
-curl -X POST "https://mainnet.auto-drive.autonomys.xyz/uploads/file" \
-  -H "Authorization: Bearer your-api-key" \
-  -H "X-Auth-Provider: apikey" \
-  -H "Content-Type: multipart/form-data" \
-  -F "file=@path/to/your/file.txt"
+The last answer has the file's CID:
+
+```json
+{ "cid": "bafkr6i…" }
 ```
 
-For detailed endpoint specifications, request/response schemas, and interactive testing, visit the [complete API documentation](https://mainnet.auto-drive.autonomys.xyz/api/docs).
+- **Split larger files into parts.** Repeat step 2 for each part, and count `index` up from 0. The SDK sends parts of 1 MiB.
+- **Always send `uploadOptions`.** Use `null` unless you compressed or encrypted the file yourself before uploading it.
+- **To resume an upload**, call `GET /uploads/{uploadId}` and send only the parts missing from `receivedChunks`. Keep the same part size.
+
+## More Examples
+
+Check your limits and remaining credits:
+
+```bash
+curl "https://mainnet.auto-drive.autonomys.xyz/api/accounts/@me" \
+  -H "Authorization: Bearer $API_KEY" \
+  -H "X-Auth-Provider: apikey"
+```
+
+List your 10 most recent files:
+
+```bash
+curl "https://mainnet.auto-drive.autonomys.xyz/api/objects/roots?scope=user&limit=10" \
+  -H "Authorization: Bearer $API_KEY" \
+  -H "X-Auth-Provider: apikey"
+```
+
+Download a file of up to 100 MiB, without a key:
+
+```bash
+curl "https://public.auto-drive.autonomys.xyz/api/downloads/$CID" -o report.pdf
+```
+
+## Errors
+
+Errors are JSON, with the reason in `error`:
+
+```json
+{ "error": "Missing or invalid access token" }
+```
+
+| Status | Meaning |
+|---|---|
+| `400` | Something in the request is missing or invalid |
+| `401` | The credentials are missing or wrong. Check both headers. |
+| `402` | Not enough credits, or an upload limit was reached. Without a key, the file is over 100 MiB. |
+| `403` | It belongs to someone else, or the key's scopes don't allow it |
+| `404` | It doesn't exist or was deleted. If the answer isn't JSON, check the URL, or the note on [buying credits](#credits). |
+| `409` | The upload is being completed by another request. Try again later. |
+| `500`, `503` | Something went wrong on our side. Try again later. |
+
+Some errors have a code in `error` and the reason in `message`.
+
+## Limits
+
+- **Uploads:** accounts get free uploads every month, usually 20 MB. Buy more with [AI3](/auto_drive/pay_with_ai3) or [USDC](/auto_drive/pay_with_usdc).
+- **Downloads:** files of up to 100 MiB are free when you download them without a key. Downloads with a key use your account's download allowance, which purchased credits don't add to.
+
+`GET /accounts/@me` shows what your account has left. `pendingUploadCredits` and `pendingDownloadCredits` are the remaining bytes.
