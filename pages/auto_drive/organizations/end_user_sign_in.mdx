@@ -1,0 +1,231 @@
+---
+title: End-User Sign-In & Files
+description: Sign in an Auto Drive end user from your app, then upload, list, download and restore their files
+---
+
+# End-User Sign-In & Files
+
+Once you have [enrolled a customer](/auto_drive/organizations/sign_up_end_users), their device talks to Auto Drive directly. Your backend isn't involved, and your API key never leaves it.
+
+Two addresses matter here, plus the `AUTH_API` you got when you registered your origin:
+
+| API | Address |
+|---|---|
+| Uploads and file lists | `https://mainnet.auto-drive.autonomys.xyz/api` |
+| Downloads | `https://public.auto-drive.autonomys.xyz/api` |
+
+All of them accept requests from browsers, so a web app needs no proxy. The Auto Drive SDK signs in with API keys, so end users call these APIs over HTTP instead.
+
+> **Anyone who has a file's CID can download the file.** This applies to your end users' files too. If a file must stay private, [encrypt it](/sdk/auto-drive/encryption) on the device before uploading it.
+
+---
+
+## Sign In
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant D as Your app<br/>(customer's device)
+    participant Auth as Auto Drive<br/>auth API
+    participant API as Auto Drive<br/>API
+
+    D->>Auth: Ask for a new nonce
+    Auth-->>D: nonce, valid for 10 minutes
+    Note over D: Signs the sign-in message<br/>with the customer's key
+    D->>Auth: Signed message
+    Auth-->>D: Access token, valid for 1 hour
+    D->>API: Upload and list files with the token
+```
+
+The message is the same as for the [enrollment proof](/auto_drive/organizations/sign_up_end_users#step-2-sign-the-enrollment-proof), with two differences:
+
+- The statement is exactly `Sign in to Auto Drive.`
+- It needs a nonce of its own. Never reuse the one from the enrollment proof or an earlier sign-in.
+
+The device sends the address, message and signature as an unsigned JSON Web Token (JWT). This uses `signForAutoDrive` from the enrollment example:
+
+```typescript
+const base64url = (value: unknown) =>
+  btoa(JSON.stringify(value))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '')
+
+export async function signIn(account: LocalAccount): Promise<string> {
+  const proof = await signForAutoDrive(account, 'Sign in to Auto Drive.')
+  const walletProof = `${base64url({ alg: 'none', typ: 'JWT' })}.${base64url(proof)}.`
+
+  const res = await fetch(`${AUTH_API}/users/@me/accessToken`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${walletProof}`,
+      'X-Auth-Provider': 'web3-wallet',
+    },
+  })
+  const body = await res.json()
+  if (!res.ok) throw new Error(body.reason ?? body.error)
+
+  return body.accessToken
+}
+```
+
+Send the access token with every request after that:
+
+```http
+Authorization: Bearer <access token>
+X-Auth-Provider: custom-jwt
+```
+
+The token lasts **one hour** and can't be refreshed. When it expires, sign in again. The app can do this in the background, because it already has the key.
+
+> **Using a browser wallet?** It warns the customer when `domain` isn't the website they are on. A key held by your app doesn't show a warning.
+
+### If sign-in is refused
+
+The answer is a `401`. Its `reason` says what to do:
+
+| `reason` | What to do |
+|---|---|
+| `nonce_expired` | The nonce or message expired, or was already used. Sign in again with a new nonce. |
+| `not_enrolled` | This address isn't one of your end users. Enroll it first. |
+| `account_closed` | The customer closed their account. Enroll them again with a new proof. |
+| `origin_not_allowed` | Use your registered origin as `uri` |
+| `chain_not_allowed` | Use chain ID 870 |
+| `statement_not_allowed` | Use the exact sign-in statement |
+| No `reason` | The signature doesn't match, `domain` isn't the host of `uri`, or the address differs from the one in the message |
+
+---
+
+## Upload a File
+
+An upload has three steps: create it, send the parts, and complete it.
+
+```typescript
+const API = 'https://mainnet.auto-drive.autonomys.xyz/api'
+const PART_SIZE = 1024 * 1024 // 1 MiB
+
+async function call(accessToken: string, path: string, init: RequestInit = {}) {
+  const res = await fetch(`${API}${path}`, {
+    ...init,
+    headers: {
+      ...init.headers,
+      Authorization: `Bearer ${accessToken}`,
+      'X-Auth-Provider': 'custom-jwt',
+    },
+  })
+  const body = await res.json()
+  if (!res.ok) throw new Error(`${res.status}: ${body.error}`)
+  return body
+}
+
+// 1. Create the upload. Save the ID, so you can resume if the app closes.
+export async function createUpload(accessToken: string, file: File) {
+  const { id } = await call(accessToken, '/uploads/file', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      filename: file.name,
+      mimeType: file.type || null,
+      uploadOptions: null,
+    }),
+  })
+  return id as string
+}
+
+// 2. Send the parts the server doesn't have yet. 3. Complete the upload.
+export async function sendUpload(accessToken: string, uploadId: string, file: File) {
+  const progress = await call(accessToken, `/uploads/${uploadId}`)
+  if (progress.status === 'failed') throw new Error('Upload failed: create a new one')
+  if (progress.cid) return progress.cid as string
+
+  const received = new Set<number>(progress.receivedChunks)
+  for (let index = 0; index * PART_SIZE < file.size; index++) {
+    if (received.has(index)) continue
+    const form = new FormData()
+    form.append('file', file.slice(index * PART_SIZE, (index + 1) * PART_SIZE))
+    form.append('index', String(index))
+    await call(accessToken, `/uploads/file/${uploadId}/chunk`, {
+      method: 'POST',
+      body: form,
+    })
+  }
+
+  const { cid } = await call(accessToken, `/uploads/${uploadId}/complete`, {
+    method: 'POST',
+  })
+  return cid as string
+}
+```
+
+`cid` identifies the file on the network.
+
+**To resume an interrupted upload**, call `sendUpload` again with the same ID, the same file and the same part size. It sends only what is missing. If you encrypt files, keep the encrypted copy until the upload completes: encrypting again gives different bytes, and the server refuses them.
+
+The customer owns the file, and your organization pays for it. A `402` means the upload reached one of [your limits](/auto_drive/organizations/end_user_limits#when-an-upload-is-refused).
+
+---
+
+## List, Download and Delete Files
+
+| Request | What it does |
+|---|---|
+| `GET /objects/roots?limit=10&offset=0` | List the customer's files |
+| `GET /downloads/{cid}` | Download a file, from the downloads address |
+| `POST /objects/{cid}/delete` | Move a file to the trash |
+| `GET /objects/roots/deleted` | List the trash |
+| `POST /objects/{cid}/restore` | Take a file out of the trash |
+
+The list has `rows` and `totalCount`. Each row has the file's `headCid`, `name` and `size`:
+
+```bash
+curl "https://mainnet.auto-drive.autonomys.xyz/api/objects/roots?limit=10&offset=0" \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H "X-Auth-Provider: custom-jwt"
+```
+
+```bash
+curl "https://public.auto-drive.autonomys.xyz/api/downloads/$CID" \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H "X-Auth-Provider: custom-jwt" \
+  -o photo.jpg
+```
+
+A file can take a moment to become available after its upload completes. If the first download fails, try again shortly.
+
+Deleting only hides a file. Its data stays on the network, and the customer doesn't get quota back.
+
+### Download limit
+
+A customer can download up to 3 times what they have uploaded in any 24 hours, unless your organization has a different multiple. Past that, the answer is a `429`. Wait the number of seconds in `retryAfterSeconds`, then try again.
+
+If `retryAfterSeconds` is missing, waiting doesn't help: the file is larger than the customer's whole limit.
+
+### Restore files on a new device
+
+1. Get the customer's key back on the new device, for example from their recovery code.
+2. [Sign in](#sign-in) with it. You don't need to enroll them again.
+3. List their files and download them.
+
+---
+
+## What an End User Can Reach
+
+An end user's token works only for uploads and for their own files, as described on this page. Everything else answers `403`, including the organization's account, members and API keys. They can't create API keys or use the [S3 layer](/sdk/auto-drive/s3_layer), and they can't sign in to [ai3.storage](https://ai3.storage/).
+
+If you [remove a customer](/auto_drive/organizations/sign_up_end_users#remove-someone), they can still sign in and reach their files, but every upload answers `403`.
+
+---
+
+## Close an Account
+
+A customer can close their own account through the auth API, with their access token:
+
+| Request | What it does |
+|---|---|
+| `POST /users/@me/deletion` | Ask to close the account |
+| `GET /users/@me/deletion` | See whether a request is pending |
+| `DELETE /users/@me/deletion` | Cancel the request |
+
+The account closes after 30 days, and the customer can cancel until then. Once it has closed, they can't sign in. You can [enroll them again](/auto_drive/organizations/sign_up_end_users#when-someone-closes-their-account) if they come back.
+
+Files already on the network stay there, because storage is permanent.

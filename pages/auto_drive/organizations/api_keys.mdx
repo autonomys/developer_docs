@@ -1,0 +1,101 @@
+---
+title: Organization API Keys & Scopes
+description: Create scoped API keys for an Auto Drive organization
+---
+
+# API Keys & Scopes
+
+Organization API keys are for your backend and integrations. They belong to the organization, so they keep working when the person who created them leaves. Uploads made with them use the organization's credits, and the files appear under **Organization → Files**.
+
+Each key can be limited to **scopes**, so that a leaked key can do as little as possible.
+
+---
+
+## Scopes
+
+| In the web app | In the API | What the key can do |
+|---|---|---|
+| **Files** | `files` | Upload, download, list and manage files, including through the [SDK](/sdk/auto-drive/overview_setup) and the [S3 layer](/sdk/auto-drive/s3_layer) |
+| **End-user enrollment** | `end_user_enrollment` | Enroll end users, list them and change their quotas |
+| **End-user removal** | `end_user_removal` | Remove end users and list them |
+| **Usage** | `usage` | Read the account and its usage report |
+
+A key can have several scopes. It gets a `403` everywhere else. A key created without scopes has **full access** to all of the above.
+
+No key can manage members, API keys or limits, whatever its scopes. Those need a signed-in admin.
+
+### Which keys to create
+
+Use one key per job. If you enroll end users, start with these:
+
+| Key | Scopes | Where to keep it |
+|---|---|---|
+| Everyday backend key | `end_user_enrollment`, `usage` | Your backend |
+| Removal key | `end_user_removal` | Somewhere your everyday backend can't read it |
+
+Keep `end_user_removal` off the everyday key. Otherwise, whoever gets hold of that key could remove all your end users at once, and none of them could upload until you enroll them again.
+
+Once these work, delete any full-access keys you no longer need.
+
+---
+
+## Create a Key
+
+You need to be an admin of the organization.
+
+1. Open **Organization → API keys** and click **Create API Key**.
+2. Enter a name, so you can recognize the key later in the usage report.
+3. Choose when it expires.
+4. Under **Access**, choose **Limited to scopes…** and tick the scopes it needs.
+5. Click **Generate**, then copy the key.
+
+> **The key is shown only once.** Store it somewhere safe before you close the dialog. If you lose it, delete it and create another.
+
+## Delete a Key
+
+Click **Delete** next to the key. It stops working with the next request.
+
+Members can see the organization's keys, with the secret hidden. Only admins can create and delete them.
+
+---
+
+## API Requests
+
+These requests need a [signed-in session](/auto_drive/organizations#calling-the-api). An API key can't create or delete keys.
+
+| Request | Who | Answer |
+|---|---|---|
+| `GET /organizations/{organizationId}/api-keys` | Any member | `200` with the keys, and whether you can create and delete them |
+| `POST /organizations/{organizationId}/api-keys` | Admins | `201` with the key and its secret |
+| `DELETE /organizations/{organizationId}/api-keys/{apiKeyId}` | Admins | `204` |
+
+```bash
+curl -X POST "https://mainnet.auto-drive.autonomys.xyz/api/organizations/$ORG_ID/api-keys" \
+  -H "Authorization: Bearer $ADMIN_ACCESS_TOKEN" \
+  -H "X-Auth-Provider: custom-jwt" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Everyday backend key",
+    "expiresAt": "2027-12-31T00:00:00.000Z",
+    "scopes": ["end_user_enrollment", "usage"]
+  }'
+```
+
+| Field | Notes |
+|---|---|
+| `name` | Optional, up to 64 characters |
+| `expiresAt` | Optional, in the future. Without it, the key never expires. |
+| `scopes` | Optional list. Without it, the key has full access. An empty list is refused. |
+
+Copy `secret` from the answer. It is never returned again.
+
+---
+
+## Use a Key
+
+```http
+Authorization: Bearer <organization API key>
+X-Auth-Provider: apikey
+```
+
+When a key is used where it isn't allowed, the answer is a `403` whose message says why, such as the scope that is missing.

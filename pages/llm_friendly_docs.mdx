@@ -1241,6 +1241,12 @@ Sign in with Google, Discord, GitHub, or a wallet.
 
 ![Auto-Drive-2](/developers/Auto-Drive-2.png)
 
+### Organizations for Teams and Their Customers
+
+A partner organization shares one pool of credits across a team. It can also store files for the customers of its own app, each with their own identity and upload quota.
+
+→ See the full guide: **[Organizations & End Users](/auto_drive/organizations)**
+
 ## Use Cases
 
 - **Super dApps** — host decentralized application assets with permanent availability guarantees.
@@ -1284,8 +1290,1074 @@ Credits can also be purchased with **USDC on Ethereum mainnet**. The flow is the
 
 - [Pay with AI3](/auto_drive/pay_with_ai3) — purchase storage credits permissionlessly with AI3 tokens
 - [Pay with USDC](/auto_drive/pay_with_usdc) — purchase storage credits permissionlessly with USDC on Ethereum
+- [Organizations & End Users](/auto_drive/organizations) — share credits with your team and store files for your own customers
 - [File Encryption Specification](/sdk/auto-drive/encryption) — AES-256-GCM encryption details
 - [Auto Drive SDK](/sdk/auto-drive) — full SDK reference including all available functions, S3 compatibility layer, and API reference
+
+
+---
+
+### File: auto_drive/organizations/api_keys.mdx
+
+---
+title: Organization API Keys & Scopes
+description: Create scoped API keys for an Auto Drive organization
+---
+
+# API Keys & Scopes
+
+Organization API keys are for your backend and integrations. They belong to the organization, so they keep working when the person who created them leaves. Uploads made with them use the organization's credits, and the files appear under **Organization → Files**.
+
+Each key can be limited to **scopes**, so that a leaked key can do as little as possible.
+
+---
+
+## Scopes
+
+| In the web app | In the API | What the key can do |
+|---|---|---|
+| **Files** | \`files\` | Upload, download, list and manage files, including through the [SDK](/sdk/auto-drive/overview_setup) and the [S3 layer](/sdk/auto-drive/s3_layer) |
+| **End-user enrollment** | \`end_user_enrollment\` | Enroll end users, list them and change their quotas |
+| **End-user removal** | \`end_user_removal\` | Remove end users and list them |
+| **Usage** | \`usage\` | Read the account and its usage report |
+
+A key can have several scopes. It gets a \`403\` everywhere else. A key created without scopes has **full access** to all of the above.
+
+No key can manage members, API keys or limits, whatever its scopes. Those need a signed-in admin.
+
+### Which keys to create
+
+Use one key per job. If you enroll end users, start with these:
+
+| Key | Scopes | Where to keep it |
+|---|---|---|
+| Everyday backend key | \`end_user_enrollment\`, \`usage\` | Your backend |
+| Removal key | \`end_user_removal\` | Somewhere your everyday backend can't read it |
+
+Keep \`end_user_removal\` off the everyday key. Otherwise, whoever gets hold of that key could remove all your end users at once, and none of them could upload until you enroll them again.
+
+Once these work, delete any full-access keys you no longer need.
+
+---
+
+## Create a Key
+
+You need to be an admin of the organization.
+
+1. Open **Organization → API keys** and click **Create API Key**.
+2. Enter a name, so you can recognize the key later in the usage report.
+3. Choose when it expires.
+4. Under **Access**, choose **Limited to scopes…** and tick the scopes it needs.
+5. Click **Generate**, then copy the key.
+
+> **The key is shown only once.** Store it somewhere safe before you close the dialog. If you lose it, delete it and create another.
+
+## Delete a Key
+
+Click **Delete** next to the key. It stops working with the next request.
+
+Members can see the organization's keys, with the secret hidden. Only admins can create and delete them.
+
+---
+
+## API Requests
+
+These requests need a [signed-in session](/auto_drive/organizations#calling-the-api). An API key can't create or delete keys.
+
+| Request | Who | Answer |
+|---|---|---|
+| \`GET /organizations/\{organizationId\}/api-keys\` | Any member | \`200\` with the keys, and whether you can create and delete them |
+| \`POST /organizations/\{organizationId\}/api-keys\` | Admins | \`201\` with the key and its secret |
+| \`DELETE /organizations/\{organizationId\}/api-keys/\{apiKeyId\}\` | Admins | \`204\` |
+
+\`\`\`bash
+curl -X POST "https://mainnet.auto-drive.autonomys.xyz/api/organizations/\$ORG_ID/api-keys" \
+  -H "Authorization: Bearer \$ADMIN_ACCESS_TOKEN" \
+  -H "X-Auth-Provider: custom-jwt" \
+  -H "Content-Type: application/json" \
+  -d '\{
+    "name": "Everyday backend key",
+    "expiresAt": "2027-12-31T00:00:00.000Z",
+    "scopes": ["end_user_enrollment", "usage"]
+  \}'
+\`\`\`
+
+| Field | Notes |
+|---|---|
+| \`name\` | Optional, up to 64 characters |
+| \`expiresAt\` | Optional, in the future. Without it, the key never expires. |
+| \`scopes\` | Optional list. Without it, the key has full access. An empty list is refused. |
+
+Copy \`secret\` from the answer. It is never returned again.
+
+---
+
+## Use a Key
+
+\`\`\`http
+Authorization: Bearer <organization API key>
+X-Auth-Provider: apikey
+\`\`\`
+
+When a key is used where it isn't allowed, the answer is a \`403\` whose message says why, such as the scope that is missing.
+
+
+---
+
+### File: auto_drive/organizations/end_user_limits.mdx
+
+---
+title: End-User Limits & Usage
+description: Set upload limits for end users and see what each person used on Auto Drive
+---
+
+# End-User Limits & Usage
+
+Your organization pays for what your end users upload. Three settings decide how much that can be. Only an admin can change them, signed in. API keys can't, so a leaked key can't raise them.
+
+**End users can't upload until you set the per-person maximum and the daily upload limit.**
+
+| Setting | What it limits | Before you set it |
+|---|---|---|
+| **Per-person maximum** | The most any one end user can upload in total | 0, so nobody can upload |
+| **Per-person default** (optional) | The quota of everyone you don't give a quota of their own | They get the maximum |
+| **Daily upload limit** | The most your whole organization can upload in any 24 hours | End users can't upload. Members and API keys can. |
+
+---
+
+## Set the Limits
+
+Open **Organization → Overview** and find **End users**. Set the three limits in this order:
+
+1. **Per-person maximum.** Enter an amount and click **Save**.
+2. **Per-person default.** Set it below the maximum if you want room to give some people more later.
+3. **Daily upload limit.** Set it to several times what you expect to upload on a normal day.
+
+The order matters. End users can't upload until the daily limit is set, so nobody gets the whole maximum while you are still setting the default.
+
+> **Raising the maximum later?** Set a default first. Without one, everybody who has no quota of their own gets the new maximum at once.
+
+### The daily upload limit
+
+It counts every upload in the last 24 hours, from end users, members and API keys alike. It protects you if a faulty app release or a leaked key starts uploading without stopping.
+
+- **0** pauses all uploads until you raise it.
+- **Switch off** removes the limit. The web app asks you to confirm, because nothing then limits what is uploaded in a day.
+
+---
+
+## How a Person's Quota Works
+
+Auto Drive uses the first of these that is set:
+
+1. The person's own quota
+2. The per-person default
+3. The per-person maximum
+
+The result is never more than the maximum. For example, with a maximum of 10 GB and a default of 2 GB:
+
+| Person | Their quota |
+|---|---|
+| No quota of their own | 2 GB |
+| Own quota of 5 GB | 5 GB |
+| Own quota of 5 GB, after you lower the maximum to 3 GB | 3 GB |
+
+Good to know:
+
+- **The quota is a total and never resets.** It isn't monthly.
+- **Deleting a file doesn't give quota back**, because the data stays on the network.
+- **Lowering a quota deletes nothing.** If someone has already used more than their new quota, only their next uploads are refused.
+- **Quota follows the customer reference.** Files you upload with an API key and the same reference in \`X-Customer-Reference\` count too.
+
+To give one person a different quota, see [Change someone's quota](/auto_drive/organizations/sign_up_end_users#change-someones-quota).
+
+### Downloads
+
+End users download the files they uploaded for free. These downloads don't use your organization's download allowance. Each person can download up to 3 times what they have uploaded in any 24 hours, unless you agreed on a different multiple with Auto Drive. That covers restoring everything on a new device.
+
+Files someone shared with them count against your download allowance.
+
+---
+
+## When an Upload Is Refused
+
+An upload over a limit gets a \`402\`, and the message says which limit it reached.
+
+| The message mentions | What to do |
+|---|---|
+| What the organization's admins still need to set | Set the per-person maximum, the daily upload limit, or both |
+| The end user's upload quota | Raise that person's quota |
+| The account's daily upload limit | Wait until earlier uploads are more than 24 hours old, or raise the limit |
+| Not enough or insufficient credits | Add credits with [AI3](/auto_drive/pay_with_ai3) or [USDC](/auto_drive/pay_with_usdc) |
+
+Auto Drive checks twice. A new upload is refused if nothing is left, and completing an upload is refused if the file is too large for what is left. In the second case, the parts already sent are kept, so fix the cause and complete the same upload again.
+
+---
+
+## See What Each Person Used
+
+Every upload an end user makes is recorded under their customer reference, so the usage report has one row per person. Their free downloads appear there too.
+
+In the web app, open **Organization → Usage**, choose the dates and look at the customer references. **Export** downloads the tables as CSV.
+
+From your backend, use a key with the \`usage\` scope and your [account ID](/auto_drive/organizations#find-your-organization-id):
+
+\`\`\`bash
+curl "https://mainnet.auto-drive.autonomys.xyz/api/accounts/\$ACCOUNT_ID/usage-report?from=2026-12-01&to=2027-01-01" \
+  -H "Authorization: Bearer \$ORG_API_KEY" \
+  -H "X-Auth-Provider: apikey"
+\`\`\`
+
+The people are in \`customerReferences\`. Byte counts are strings:
+
+\`\`\`json
+\{
+  "customerReferences": [
+    \{
+      "customerReference": "customer-1234",
+      "uploadCount": 12,
+      "uploadBytes": "52428800",
+      "purchasedBytes": "52428800",
+      "freeCreditBytes": "0",
+      "ai3Value": "…",
+      "downloadCount": 3,
+      "downloadBytes": "10485760"
+    \}
+  ]
+\}
+\`\`\`
+
+- \`from\` is included and \`to\` isn't, so the example covers all of December. Dates are in UTC.
+- For CSV, add \`&format=csv&table=customerReferences\`.
+- For every single upload and download, call \`/accounts/\{accountId\}/usage-report/interactions\` with the same dates.
+
+---
+
+## API Requests
+
+These requests need an admin's [signed-in session](/auto_drive/organizations#calling-the-api). Every API key gets a \`403\`.
+
+| Request | Body |
+|---|---|
+| \`PUT /organizations/\{organizationId\}/max-end-user-quota\` | \`\{ "maxEndUserQuotaBytes": 10737418240 \}\` |
+| \`PUT /organizations/\{organizationId\}/default-end-user-quota\` | \`\{ "defaultEndUserQuotaBytes": 2147483648 \}\` |
+| \`PUT /organizations/\{organizationId\}/daily-upload-limit\` | \`\{ "dailyUploadLimitBytes": 107374182400 \}\` |
+
+Amounts are whole bytes. The web app counts 1 GB as 1,073,741,824 bytes (1024³), so the examples above are 10 GB, 2 GB and 100 GB.
+
+\`\`\`bash
+curl -X PUT "https://mainnet.auto-drive.autonomys.xyz/api/organizations/\$ORG_ID/max-end-user-quota" \
+  -H "Authorization: Bearer \$ADMIN_ACCESS_TOKEN" \
+  -H "X-Auth-Provider: custom-jwt" \
+  -H "Content-Type: application/json" \
+  -d '\{ "maxEndUserQuotaBytes": 10737418240 \}'
+\`\`\`
+
+Each request answers \`200\` with the saved value.
+
+- **To remove the default**, send \`\{ "defaultEndUserQuotaBytes": null \}\`. People without their own quota then get the maximum.
+- **To switch off the daily limit**, send \`\{ "dailyUploadLimitBytes": null, "acknowledgeNoDailyLimit": true \}\`. Without the second field, the answer is a \`400\`.
+- A default above the maximum is refused with a \`400\`.
+
+To read the current values, call \`GET /organizations/\{organizationId\}/overview\`.
+
+
+---
+
+### File: auto_drive/organizations/end_user_sign_in.mdx
+
+---
+title: End-User Sign-In & Files
+description: Sign in an Auto Drive end user from your app, then upload, list, download and restore their files
+---
+
+# End-User Sign-In & Files
+
+Once you have [enrolled a customer](/auto_drive/organizations/sign_up_end_users), their device talks to Auto Drive directly. Your backend isn't involved, and your API key never leaves it.
+
+Two addresses matter here, plus the \`AUTH_API\` you got when you registered your origin:
+
+| API | Address |
+|---|---|
+| Uploads and file lists | \`https://mainnet.auto-drive.autonomys.xyz/api\` |
+| Downloads | \`https://public.auto-drive.autonomys.xyz/api\` |
+
+All of them accept requests from browsers, so a web app needs no proxy. The Auto Drive SDK signs in with API keys, so end users call these APIs over HTTP instead.
+
+> **Anyone who has a file's CID can download the file.** This applies to your end users' files too. If a file must stay private, [encrypt it](/sdk/auto-drive/encryption) on the device before uploading it.
+
+---
+
+## Sign In
+
+\`\`\`mermaid
+sequenceDiagram
+    autonumber
+    participant D as Your app<br/>(customer's device)
+    participant Auth as Auto Drive<br/>auth API
+    participant API as Auto Drive<br/>API
+
+    D->>Auth: Ask for a new nonce
+    Auth-->>D: nonce, valid for 10 minutes
+    Note over D: Signs the sign-in message<br/>with the customer's key
+    D->>Auth: Signed message
+    Auth-->>D: Access token, valid for 1 hour
+    D->>API: Upload and list files with the token
+\`\`\`
+
+The message is the same as for the [enrollment proof](/auto_drive/organizations/sign_up_end_users#step-2-sign-the-enrollment-proof), with two differences:
+
+- The statement is exactly \`Sign in to Auto Drive.\`
+- It needs a nonce of its own. Never reuse the one from the enrollment proof or an earlier sign-in.
+
+The device sends the address, message and signature as an unsigned JSON Web Token (JWT). This uses \`signForAutoDrive\` from the enrollment example:
+
+\`\`\`typescript
+const base64url = (value: unknown) =>
+  btoa(JSON.stringify(value))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+\$/, '')
+
+export async function signIn(account: LocalAccount): Promise<string> \{
+  const proof = await signForAutoDrive(account, 'Sign in to Auto Drive.')
+  const walletProof = \`\$\{base64url(\{ alg: 'none', typ: 'JWT' \})\}.\$\{base64url(proof)\}.\`
+
+  const res = await fetch(\`\$\{AUTH_API\}/users/@me/accessToken\`, \{
+    method: 'POST',
+    headers: \{
+      Authorization: \`Bearer \$\{walletProof\}\`,
+      'X-Auth-Provider': 'web3-wallet',
+    \},
+  \})
+  const body = await res.json()
+  if (!res.ok) throw new Error(body.reason ?? body.error)
+
+  return body.accessToken
+\}
+\`\`\`
+
+Send the access token with every request after that:
+
+\`\`\`http
+Authorization: Bearer <access token>
+X-Auth-Provider: custom-jwt
+\`\`\`
+
+The token lasts **one hour** and can't be refreshed. When it expires, sign in again. The app can do this in the background, because it already has the key.
+
+> **Using a browser wallet?** It warns the customer when \`domain\` isn't the website they are on. A key held by your app doesn't show a warning.
+
+### If sign-in is refused
+
+The answer is a \`401\`. Its \`reason\` says what to do:
+
+| \`reason\` | What to do |
+|---|---|
+| \`nonce_expired\` | The nonce or message expired, or was already used. Sign in again with a new nonce. |
+| \`not_enrolled\` | This address isn't one of your end users. Enroll it first. |
+| \`account_closed\` | The customer closed their account. Enroll them again with a new proof. |
+| \`origin_not_allowed\` | Use your registered origin as \`uri\` |
+| \`chain_not_allowed\` | Use chain ID 870 |
+| \`statement_not_allowed\` | Use the exact sign-in statement |
+| No \`reason\` | The signature doesn't match, \`domain\` isn't the host of \`uri\`, or the address differs from the one in the message |
+
+---
+
+## Upload a File
+
+An upload has three steps: create it, send the parts, and complete it.
+
+\`\`\`typescript
+const API = 'https://mainnet.auto-drive.autonomys.xyz/api'
+const PART_SIZE = 1024 * 1024 // 1 MiB
+
+async function call(accessToken: string, path: string, init: RequestInit = \{\}) \{
+  const res = await fetch(\`\$\{API\}\$\{path\}\`, \{
+    ...init,
+    headers: \{
+      ...init.headers,
+      Authorization: \`Bearer \$\{accessToken\}\`,
+      'X-Auth-Provider': 'custom-jwt',
+    \},
+  \})
+  const body = await res.json()
+  if (!res.ok) throw new Error(\`\$\{res.status\}: \$\{body.error\}\`)
+  return body
+\}
+
+// 1. Create the upload. Save the ID, so you can resume if the app closes.
+export async function createUpload(accessToken: string, file: File) \{
+  const \{ id \} = await call(accessToken, '/uploads/file', \{
+    method: 'POST',
+    headers: \{ 'Content-Type': 'application/json' \},
+    body: JSON.stringify(\{
+      filename: file.name,
+      mimeType: file.type || null,
+      uploadOptions: null,
+    \}),
+  \})
+  return id as string
+\}
+
+// 2. Send the parts the server doesn't have yet. 3. Complete the upload.
+export async function sendUpload(accessToken: string, uploadId: string, file: File) \{
+  const progress = await call(accessToken, \`/uploads/\$\{uploadId\}\`)
+  if (progress.status === 'failed') throw new Error('Upload failed: create a new one')
+  if (progress.cid) return progress.cid as string
+
+  const received = new Set<number>(progress.receivedChunks)
+  for (let index = 0; index * PART_SIZE < file.size; index++) \{
+    if (received.has(index)) continue
+    const form = new FormData()
+    form.append('file', file.slice(index * PART_SIZE, (index + 1) * PART_SIZE))
+    form.append('index', String(index))
+    await call(accessToken, \`/uploads/file/\$\{uploadId\}/chunk\`, \{
+      method: 'POST',
+      body: form,
+    \})
+  \}
+
+  const \{ cid \} = await call(accessToken, \`/uploads/\$\{uploadId\}/complete\`, \{
+    method: 'POST',
+  \})
+  return cid as string
+\}
+\`\`\`
+
+\`cid\` identifies the file on the network.
+
+**To resume an interrupted upload**, call \`sendUpload\` again with the same ID, the same file and the same part size. It sends only what is missing. If you encrypt files, keep the encrypted copy until the upload completes: encrypting again gives different bytes, and the server refuses them.
+
+The customer owns the file, and your organization pays for it. A \`402\` means the upload reached one of [your limits](/auto_drive/organizations/end_user_limits#when-an-upload-is-refused).
+
+---
+
+## List, Download and Delete Files
+
+| Request | What it does |
+|---|---|
+| \`GET /objects/roots?limit=10&offset=0\` | List the customer's files |
+| \`GET /downloads/\{cid\}\` | Download a file, from the downloads address |
+| \`POST /objects/\{cid\}/delete\` | Move a file to the trash |
+| \`GET /objects/roots/deleted\` | List the trash |
+| \`POST /objects/\{cid\}/restore\` | Take a file out of the trash |
+
+The list has \`rows\` and \`totalCount\`. Each row has the file's \`headCid\`, \`name\` and \`size\`:
+
+\`\`\`bash
+curl "https://mainnet.auto-drive.autonomys.xyz/api/objects/roots?limit=10&offset=0" \
+  -H "Authorization: Bearer \$ACCESS_TOKEN" \
+  -H "X-Auth-Provider: custom-jwt"
+\`\`\`
+
+\`\`\`bash
+curl "https://public.auto-drive.autonomys.xyz/api/downloads/\$CID" \
+  -H "Authorization: Bearer \$ACCESS_TOKEN" \
+  -H "X-Auth-Provider: custom-jwt" \
+  -o photo.jpg
+\`\`\`
+
+A file can take a moment to become available after its upload completes. If the first download fails, try again shortly.
+
+Deleting only hides a file. Its data stays on the network, and the customer doesn't get quota back.
+
+### Download limit
+
+A customer can download up to 3 times what they have uploaded in any 24 hours, unless your organization has a different multiple. Past that, the answer is a \`429\`. Wait the number of seconds in \`retryAfterSeconds\`, then try again.
+
+If \`retryAfterSeconds\` is missing, waiting doesn't help: the file is larger than the customer's whole limit.
+
+### Restore files on a new device
+
+1. Get the customer's key back on the new device, for example from their recovery code.
+2. [Sign in](#sign-in) with it. You don't need to enroll them again.
+3. List their files and download them.
+
+---
+
+## What an End User Can Reach
+
+An end user's token works only for uploads and for their own files, as described on this page. Everything else answers \`403\`, including the organization's account, members and API keys. They can't create API keys or use the [S3 layer](/sdk/auto-drive/s3_layer), and they can't sign in to [ai3.storage](https://ai3.storage/).
+
+If you [remove a customer](/auto_drive/organizations/sign_up_end_users#remove-someone), they can still sign in and reach their files, but every upload answers \`403\`.
+
+---
+
+## Close an Account
+
+A customer can close their own account through the auth API, with their access token:
+
+| Request | What it does |
+|---|---|
+| \`POST /users/@me/deletion\` | Ask to close the account |
+| \`GET /users/@me/deletion\` | See whether a request is pending |
+| \`DELETE /users/@me/deletion\` | Cancel the request |
+
+The account closes after 30 days, and the customer can cancel until then. Once it has closed, they can't sign in. You can [enroll them again](/auto_drive/organizations/sign_up_end_users#when-someone-closes-their-account) if they come back.
+
+Files already on the network stay there, because storage is permanent.
+
+
+---
+
+### File: auto_drive/organizations/index.mdx
+
+---
+title: Auto Drive Organizations
+description: How partner organizations, members and end users work on Auto Drive
+---
+
+# Organizations
+
+A **partner organization** is a shared Auto Drive account for a company or team. Everyone in it uploads with the same credits. If you build a product on Auto Drive, your organization can also store files for your own customers, who never need an Auto Drive account.
+
+> **Auto Drive creates partner organizations.** To get one, reach out on the [forum](https://forum.autonomys.xyz/) or in [Discord](https://autonomys.xyz/discord).
+
+---
+
+## Who Is in an Organization
+
+| | Admin | Member | End user |
+|---|---|---|---|
+| **Who they are** | Your staff | Your staff | Your customers |
+| **How they join** | Accept an invitation | Accept an invitation | Your backend enrolls them through the API |
+| **How they sign in** | [ai3.storage](https://ai3.storage/), with any sign-in method | Same as admins | Your app, with a wallet key on their device |
+| **What they can use** | Everything below, plus members, API keys and limits | The organization's overview, files, usage and list of API keys | Only their own files |
+| **Who pays for uploads** | The organization | The organization | The organization, up to a quota you set |
+
+Your files stay yours in every role: each person owns what they upload, even though the organization pays for it.
+
+---
+
+## In the Web App
+
+Sign in to [ai3.storage](https://ai3.storage/). Once you belong to an organization, an **Organization** section appears in the left sidebar:
+
+| Page | What it shows |
+|---|---|
+| **Overview** | Credits left, the number of end users and their limits, and the members |
+| **Files** | Files uploaded with the organization's API keys |
+| **Usage** | Uploads, downloads and credits, by API key and by customer reference |
+| **API keys** | Keys that belong to the organization |
+
+Every member sees all four pages. Only admins can change members, API keys and limits. Files your members and end users upload don't appear under **Files**, because they belong to the person who uploaded them.
+
+---
+
+## Calling the API
+
+The base URL is:
+
+\`\`\`
+https://mainnet.auto-drive.autonomys.xyz/api
+\`\`\`
+
+Every request needs a credential in two headers. There are two kinds:
+
+**An organization API key**, for your backend. It can enroll and manage end users, work with files and read usage, depending on its [scopes](/auto_drive/organizations/api_keys).
+
+\`\`\`http
+Authorization: Bearer <organization API key>
+X-Auth-Provider: apikey
+\`\`\`
+
+**An admin's session**, for managing the organization itself: members, API keys and limits. These requests refuse every API key, so a leaked key can't invite people, create more keys or raise your limits.
+
+\`\`\`http
+Authorization: Bearer <admin's access token>
+X-Auth-Provider: custom-jwt
+\`\`\`
+
+The access token is the one Auto Drive issues when the admin signs in, and it lasts an hour. The web app sends these requests for you, so use the web app unless you are building your own admin tools.
+
+### Find your organization ID
+
+Most requests need your organization's ID. Read it from your account, with a key that has the \`usage\` scope or full access:
+
+\`\`\`bash
+curl "https://mainnet.auto-drive.autonomys.xyz/api/accounts/@me" \
+  -H "Authorization: Bearer \$ORG_API_KEY" \
+  -H "X-Auth-Provider: apikey"
+\`\`\`
+
+In the answer, \`organizationId\` is your organization's ID and \`id\` is your account's ID, which the [usage report](/auto_drive/organizations/end_user_limits#see-what-each-person-used) needs.
+
+---
+
+## Where to Go Next
+
+- [Members](/auto_drive/organizations/members): invite your team and manage roles
+- [API Keys & Scopes](/auto_drive/organizations/api_keys): create keys for your backend
+- [End-User Limits & Usage](/auto_drive/organizations/end_user_limits): decide how much your customers can upload
+- [Sign Up End Users](/auto_drive/organizations/sign_up_end_users): enroll your customers, step by step
+- [End-User Sign-In & Files](/auto_drive/organizations/end_user_sign_in): what your app does on a customer's device
+
+
+---
+
+### File: auto_drive/organizations/members.mdx
+
+---
+title: Organization Members
+description: Invite, manage and remove members of an Auto Drive organization
+---
+
+# Members
+
+Members are the people on your team. They upload with your organization's credits, from the web app or with their own API keys. Admins also manage members, API keys and [end-user limits](/auto_drive/organizations/end_user_limits).
+
+| | Admin | Member |
+|---|:---:|:---:|
+| Upload with the organization's credits | ✓ | ✓ |
+| See the overview, files, usage and API keys | ✓ | ✓ |
+| Invite and remove people, change roles | ✓ | |
+| Create and delete organization API keys | ✓ | |
+| Set end-user limits, enroll and remove end users | ✓ | |
+
+> **Your customers are not members.** If you store files for your customers, enroll them as [end users](/auto_drive/organizations/sign_up_end_users) instead.
+
+---
+
+## Invite Someone
+
+1. Ask them to sign in to [ai3.storage](https://ai3.storage/), open **Profile** and click **Copy Public ID**. They send you the ID.
+2. Open **Organization → Overview** and scroll to **Members**.
+3. Paste their Public ID, choose **Member** or **Admin**, and click **Invite**.
+
+The invitation appears under **Pending invitations** and lasts 14 days. Inviting the same person again renews it, with the role you choose the second time. To cancel it, click **Revoke**.
+
+An organization can have up to 50 pending invitations.
+
+---
+
+## Accept an Invitation
+
+When you sign in, a banner says which organization invited you and as what role. Click **Review and join** to read what changes, then **Join**. Click **Decline** to refuse.
+
+After you join:
+
+- Your uploads use the organization's credits, in the web app and with your own API keys.
+- Other members see your Public ID and role, not your name or email. The usage report includes your uploads and the names of your API keys.
+- Your files stay yours.
+
+Before you join:
+
+- **Credits you bought stay on your personal account.** They aren't transferred, they keep expiring on schedule, and you can't use them while you are in the organization. If you have any left, Auto Drive asks you to confirm with **Join anyway**.
+- **Finish open payments first.** You can't join while a credit purchase is unresolved.
+- **You can be in one partner organization at a time.** To switch, leave the first one.
+
+If the admin who invited you is no longer an admin, the invitation stops working. Ask for a new one.
+
+---
+
+## Change a Role or Remove Someone
+
+In the **Members** table, pick a new role from the dropdown, or click **Remove**. Admins see **Leave** next to their own name. Members can't leave on their own, so they ask an admin to remove them.
+
+Someone you remove returns to their personal account and keeps their files. Organization API keys keep working, because they belong to the organization rather than to the person who created them.
+
+An organization always needs an admin, so the last one can't be removed or made a member. Make someone else an admin first. You also can't remove someone while they have an unresolved credit purchase.
+
+**Recent changes** lists who joined, left or changed role, and who did it.
+
+---
+
+## API Requests
+
+These requests need a [signed-in session](/auto_drive/organizations#calling-the-api) and refuse API keys. The web app makes them for you.
+
+### For admins
+
+| Request | What it does | Answer |
+|---|---|---|
+| \`GET /organizations/\{organizationId\}/overview\` | Members, credits, limits and end-user count. Any member can call it. | \`200\` |
+| \`POST /organizations/\{organizationId\}/invitations\` | Invite someone, or renew their invitation | \`201\` with the invitation |
+| \`GET /organizations/\{organizationId\}/invitations\` | List pending invitations | \`200\` |
+| \`DELETE /organizations/\{organizationId\}/invitations/\{invitationId\}\` | Revoke an invitation | \`204\` |
+| \`PUT /organizations/\{organizationId\}/members/\{publicId\}\` | Change a role | \`204\` |
+| \`DELETE /organizations/\{organizationId\}/members/\{publicId\}\` | Remove a member, or leave | \`200\` with the ID of the organization they returned to |
+| \`GET /organizations/\{organizationId\}/membership-changes\` | Who joined, left or changed role | \`200\` |
+
+A role is \`admin\` or \`member\`. For example, to invite someone:
+
+\`\`\`bash
+curl -X POST "https://mainnet.auto-drive.autonomys.xyz/api/organizations/\$ORG_ID/invitations" \
+  -H "Authorization: Bearer \$ADMIN_ACCESS_TOKEN" \
+  -H "X-Auth-Provider: custom-jwt" \
+  -H "Content-Type: application/json" \
+  -d '\{ "publicId": "<their Public ID>", "role": "member" \}'
+\`\`\`
+
+\`\`\`json
+\{
+  "id": "<invitation ID>",
+  "organizationId": "<organization ID>",
+  "publicId": "<their Public ID>",
+  "role": "member",
+  "invitedBy": "<your Public ID>",
+  "createdAt": "2026-12-17T10:00:00.000Z",
+  "expiresAt": "2026-12-31T10:00:00.000Z"
+\}
+\`\`\`
+
+To change a role, send the new one:
+
+\`\`\`bash
+curl -X PUT "https://mainnet.auto-drive.autonomys.xyz/api/organizations/\$ORG_ID/members/<their Public ID>" \
+  -H "Authorization: Bearer \$ADMIN_ACCESS_TOKEN" \
+  -H "X-Auth-Provider: custom-jwt" \
+  -H "Content-Type: application/json" \
+  -d '\{ "role": "admin" \}'
+\`\`\`
+
+### For the person invited
+
+| Request | What it does | Answer |
+|---|---|---|
+| \`GET /organizations/invitations/received\` | List your invitations | \`200\` |
+| \`POST /organizations/invitations/\{invitationId\}/accept\` | Join | \`200\` with \`organizationId\` |
+| \`POST /organizations/invitations/\{invitationId\}/decline\` | Decline | \`204\` |
+
+If you still have purchased credits, accepting answers \`409\` with \`"error": "UNUSED_PURCHASED_CREDITS"\`. To join anyway, send the request again with \`\{ "allowUnusedCredits": true \}\`.
+
+### Errors
+
+| Status | Meaning |
+|---|---|
+| \`400\` | A missing Public ID, or a role other than \`admin\` or \`member\` |
+| \`401\` | The session is missing or has expired |
+| \`403\` | You aren't an admin of this organization, or you used an API key |
+| \`404\` | No such user, member or invitation |
+| \`409\` | The change isn't possible right now. The message says why: for example, they are already a member, they are the last admin, or they have an unresolved payment. |
+
+
+---
+
+### File: auto_drive/organizations/sign_up_end_users.mdx
+
+---
+title: Sign Up End Users
+description: Enroll your customers as Auto Drive end users, with enrollment proofs, requests and errors
+---
+
+# Sign Up End Users
+
+An **end user** is one of your customers. Each one gets a separate identity on Auto Drive, owns the files they upload and is limited by a quota you set. They never see Auto Drive or create an account: your app and your backend do it for them.
+
+This page is for organization admins and the developers who build the integration.
+
+---
+
+## Before You Start
+
+Do this once per organization:
+
+1. **Register your app's origin.** Send Auto Drive your app's \`https\` origin, such as \`https://app.example.com\`, and we register it on your organization. Ask for the address of the **auth API** at the same time, shown as \`AUTH_API\` on these pages.
+2. **Set your limits.** End users can't upload until an admin sets the per-person maximum and the daily upload limit. See [End-User Limits](/auto_drive/organizations/end_user_limits#set-the-limits).
+3. **Create an API key for your backend** with the \`end_user_enrollment\` and \`usage\` scopes. See [API Keys & Scopes](/auto_drive/organizations/api_keys#create-a-key).
+4. **Find your [organization ID](/auto_drive/organizations#find-your-organization-id).**
+
+> **Your origin is only a name in the signed messages.** It never has to open a website, so it also works for mobile apps. It can stay the same if your domain changes.
+
+---
+
+## How It Works
+
+To sign someone up, you need their consent. Their device signs a short message with their own wallet key, and your backend sends that signature to Auto Drive. This is the **enrollment proof**.
+
+\`\`\`mermaid
+sequenceDiagram
+    autonumber
+    participant D as Your app<br/>(customer's device)
+    participant B as Your backend
+    participant Auth as Auto Drive<br/>auth API
+    participant API as Auto Drive<br/>API
+
+    D->>Auth: Ask for a nonce
+    Auth-->>D: nonce, valid for 10 minutes
+    Note over D: Signs the enrollment message<br/>with the customer's key
+    D->>B: address, message, signature
+    Note over B: Adds a customer reference<br/>and, optionally, a quota
+    B->>API: Enroll (organization API key)
+    Note over API: Checks the proof,<br/>then enrolls the customer
+    API-->>B: The enrolled end user
+    B-->>D: Signed up
+    Note over D,API: The device can now sign in and upload
+\`\`\`
+
+All of this has to finish within the nonce's 10 minutes. Enroll people while they are using your app. You can't collect proofs and send them later.
+
+---
+
+## Step 1: Create a Key on the Device
+
+Each customer needs their own Ethereum wallet key, created and kept on their device. An ordinary key works. It needs no tokens, because signing happens off-chain and costs nothing. Smart contract wallets aren't supported.
+
+The address of this key is the customer's identity on Auto Drive. Whoever has the key can open their files, so:
+
+- Keep it on the device, never on your servers.
+- Give the customer a way to get it back, such as a recovery code your app derives the key from. With the same key, they can [sign in on a new device](/auto_drive/organizations/end_user_sign_in#restore-files-on-a-new-device).
+
+---
+
+## Step 2: Sign the Enrollment Proof
+
+The device asks the auth API for a nonce and signs an [EIP-4361](https://eips.ethereum.org/EIPS/eip-4361) message that contains it. Each field has to match exactly:
+
+| Field | Value |
+|---|---|
+| \`statement\` | \`Enrol as a partner end user on Auto Drive.\` |
+| \`uri\` | Your registered origin, such as \`https://app.example.com\` |
+| \`domain\` | The host of that origin, such as \`app.example.com\` |
+| \`address\` | The customer's address, with its checksum (mixed case) |
+| \`chainId\` | \`870\` |
+| \`nonce\` | From \`POST /users/web3/nonce\`, used only once |
+| \`expirationTime\` | The \`expiresAt\` that came with the nonce |
+
+> **Copy the statement exactly.** It spells "Enrol" with one "l" and ends with a period.
+
+This example uses [viem](https://viem.sh/) and runs in the browser and in Node.js:
+
+\`\`\`typescript
+import type \{ LocalAccount \} from 'viem'
+import \{ createSiweMessage \} from 'viem/siwe'
+
+const AUTH_API = '<auth API address from Auto Drive>'
+const ORIGIN = 'https://app.example.com' // your registered origin
+
+// Gets a fresh nonce and signs a message with the customer's key.
+export async function signForAutoDrive(account: LocalAccount, statement: string) \{
+  const res = await fetch(\`\$\{AUTH_API\}/users/web3/nonce\`, \{ method: 'POST' \})
+  const \{ nonce, expiresAt \} = await res.json()
+
+  const message = createSiweMessage(\{
+    domain: new URL(ORIGIN).host,
+    address: account.address,
+    statement,
+    uri: ORIGIN,
+    version: '1',
+    chainId: 870,
+    nonce,
+    issuedAt: new Date(),
+    expirationTime: new Date(expiresAt),
+  \})
+  const signature = await account.signMessage(\{ message \})
+
+  return \{ address: account.address, message, signature \}
+\}
+
+// Send the result to your backend.
+export const createEnrollmentProof = (account: LocalAccount) =>
+  signForAutoDrive(account, 'Enrol as a partner end user on Auto Drive.')
+\`\`\`
+
+The signed message looks like this:
+
+\`\`\`text
+app.example.com wants you to sign in with your Ethereum account:
+0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed
+
+Enrol as a partner end user on Auto Drive.
+
+URI: https://app.example.com
+Version: 1
+Chain ID: 870
+Nonce: <nonce>
+Issued At: 2026-12-17T10:00:00.000Z
+Expiration Time: 2026-12-17T10:10:00.000Z
+\`\`\`
+
+The proof shows that the owner of the address agreed to join your organization. It doesn't cover the customer reference or the quota, which your backend adds next.
+
+---
+
+## Step 3: Enroll from Your Backend
+
+Your backend sends the proof with its API key:
+
+\`\`\`bash
+curl -X POST "https://mainnet.auto-drive.autonomys.xyz/api/organizations/\$ORG_ID/end-users" \
+  -H "Authorization: Bearer \$ORG_API_KEY" \
+  -H "X-Auth-Provider: apikey" \
+  -H "Content-Type: application/json" \
+  -d '\{
+    "endUsers": [
+      \{
+        "address": "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed",
+        "customerReference": "customer-1234",
+        "uploadQuotaBytes": 5368709120,
+        "enrollmentProof": \{
+          "message": "<the signed message>",
+          "signature": "0x…"
+        \}
+      \}
+    ]
+  \}'
+\`\`\`
+
+| Field | Required | Notes |
+|---|:---:|---|
+| \`address\` | Yes | The customer's address |
+| \`customerReference\` | Yes | Your own ID for the customer. 1 to 128 letters, digits, \`.\`, \`_\`, \`:\` or \`-\`. |
+| \`uploadQuotaBytes\` | No | Their own quota, up to your per-person maximum. Leave it out to use the [default](/auto_drive/organizations/end_user_limits#how-a-persons-quota-works). |
+| \`enrollmentProof\` | For new people | The \`message\` and \`signature\` from the device |
+
+You can enroll up to 100 people in one request. Either all of them are enrolled or none are.
+
+The answer is \`201\`, with the end users in the same order:
+
+\`\`\`json
+\{
+  "endUsers": [
+    \{
+      "address": "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed",
+      "publicId": "<Auto Drive public ID>",
+      "customerReference": "customer-1234",
+      "uploadQuotaBytes": 5368709120,
+      "createdAt": "2026-12-17T10:01:00.000Z",
+      "removedAt": null,
+      "closedAt": null
+    \}
+  ]
+\}
+\`\`\`
+
+The customer is signed up. Their device can now [sign in and upload](/auto_drive/organizations/end_user_sign_in).
+
+### Choose the customer reference carefully
+
+- **It is permanent.** An address keeps its reference, and a reference is never given to another address, even after you remove the person.
+- **It must not be personal data.** It appears in usage reports and stays reserved after the person leaves. Use a random or internal ID, never a name or an email address.
+
+### When you don't need a proof
+
+- You send the same enrollment again after it succeeded, for example because the first answer timed out
+- You enroll someone again after removing them
+
+People who closed their own account always need a new proof.
+
+---
+
+## If Enrollment Is Refused
+
+A refused request enrolls nobody and uses up none of its proofs. Fix the problem and send the request again while the proofs are still valid.
+
+If a proof is the problem, the answer is a \`400\` that names the entry by its position in your list, starting at 0:
+
+\`\`\`json
+\{
+  "error": "The enrolment proof has expired",
+  "reason": "enrollment_proof_expired",
+  "index": 0
+\}
+\`\`\`
+
+| \`reason\` | What to do |
+|---|---|
+| \`enrollment_proof_missing\` | Add the proof from the device |
+| \`enrollment_proof_invalid\` | Check the statement, the chain ID (870), the address and the signature. Every entry also needs its own nonce. |
+| \`enrollment_proof_expired\` | The nonce expired or was already used. Get a new one and sign again. |
+| \`enrollment_proof_origin_mismatch\` | Use your registered origin as \`uri\` and its host as \`domain\` |
+
+Other errors:
+
+| Status | Meaning | What to do |
+|---|---|---|
+| \`400\` without a \`reason\` | A field or address is invalid, something appears twice in the list, or the quota is above your per-person maximum | Fix the request |
+| \`401\` | The API key is missing, wrong, expired or deleted | Check the key and both headers |
+| \`403\` | The key lacks the \`end_user_enrollment\` scope or belongs to another organization, or the person signed in isn't an admin | Use the right key |
+| \`404\` | This isn't a partner organization | Check the organization ID |
+| \`409\` | The address or customer reference conflicts with an existing one, or you reached your maximum number of end users | See below |
+| \`503\` | Too many changes at once. Nothing was changed. | Send the same request again |
+
+### Fixing a 409
+
+For privacy, the message doesn't say which entry conflicts or why. [List your end users](#list-end-users) and check whether:
+
+- The address is already enrolled with a different customer reference. Use the original reference.
+- The reference already belongs to another address. Give the new customer a different one.
+- The person is already enrolled with a different quota. [Change the quota](#change-someones-quota) instead.
+
+If none of these apply, the address belongs to another Auto Drive user and can't be enrolled. Create a new key on the device.
+
+If you reached the maximum number of end users, the message says so. **Organization → Overview** shows how many you have and how many you can have. People you removed don't count.
+
+---
+
+## Manage End Users
+
+The web app shows how many end users you have, but doesn't list them. You manage them through the API.
+
+### What an admin can request
+
+A signed-in organization admin can make all of these requests. For your backend, use an API key with the scope shown:
+
+| Request | What it does | API key scope |
+|---|---|---|
+| \`POST /organizations/\{organizationId\}/end-users\` | Enroll people, or enroll them again | \`end_user_enrollment\` |
+| \`GET /organizations/\{organizationId\}/end-users\` | List end users | \`end_user_enrollment\` or \`end_user_removal\` |
+| \`PATCH /organizations/\{organizationId\}/end-users/\{address\}\` | Change someone's quota | \`end_user_enrollment\` |
+| \`DELETE /organizations/\{organizationId\}/end-users/\{address\}\` | Remove someone | \`end_user_removal\` |
+| \`PUT /organizations/\{organizationId\}/max-end-user-quota\` | Set the [per-person maximum](/auto_drive/organizations/end_user_limits#api-requests) | None: admins only |
+| \`PUT /organizations/\{organizationId\}/default-end-user-quota\` | Set the [per-person default](/auto_drive/organizations/end_user_limits#api-requests) | None: admins only |
+| \`PUT /organizations/\{organizationId\}/daily-upload-limit\` | Set the [daily upload limit](/auto_drive/organizations/end_user_limits#api-requests) | None: admins only |
+
+Signed-in admins send \`X-Auth-Provider: custom-jwt\` with their access token instead of an API key. See [Calling the API](/auto_drive/organizations#calling-the-api). Members who aren't admins can't make any of these requests.
+
+Admins can also manage [members](/auto_drive/organizations/members#api-requests) and [API keys](/auto_drive/organizations/api_keys#api-requests) through the API.
+
+Enrolling, changing a quota and removing are safe to send again after a timeout or a \`503\`.
+
+### List end users
+
+\`\`\`bash
+curl "https://mainnet.auto-drive.autonomys.xyz/api/organizations/\$ORG_ID/end-users?limit=100&offset=0" \
+  -H "Authorization: Bearer \$ORG_API_KEY" \
+  -H "X-Auth-Provider: apikey"
+\`\`\`
+
+The answer has \`endUsers\`, oldest first, and \`totalCount\`. \`limit\` can be 1 to 500 and is 100 if you leave it out. The list includes people you removed:
+
+| Field | Meaning |
+|---|---|
+| \`uploadQuotaBytes\` | Their own quota, or \`null\` if they follow the default |
+| \`removedAt\` | When you removed them, or \`null\` |
+| \`closedAt\` | When they closed their own account, or \`null\` |
+
+### Change someone's quota
+
+\`\`\`bash
+curl -X PATCH "https://mainnet.auto-drive.autonomys.xyz/api/organizations/\$ORG_ID/end-users/0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed" \
+  -H "Authorization: Bearer \$ORG_API_KEY" \
+  -H "X-Auth-Provider: apikey" \
+  -H "Content-Type: application/json" \
+  -d '\{ "uploadQuotaBytes": 10737418240 \}'
+\`\`\`
+
+The answer is \`200\` with the end user. The new quota applies within a minute. Send \`null\` to make them follow the default again.
+
+A quota above your per-person maximum gets a \`400\`. Someone you removed gets a \`404\`: enroll them again first.
+
+### Remove someone
+
+\`\`\`bash
+curl -X DELETE "https://mainnet.auto-drive.autonomys.xyz/api/organizations/\$ORG_ID/end-users/0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed" \
+  -H "Authorization: Bearer \$ORG_REMOVAL_KEY" \
+  -H "X-Auth-Provider: apikey"
+\`\`\`
+
+The answer is \`204\`, also if they were already removed. Within a minute they can't upload anymore. They can still sign in, and list, download and delete their own files.
+
+### Enroll someone again
+
+Send the same request as in [step 3](#step-3-enroll-from-your-backend), without a proof. Use the same address and the same customer reference. Their quota becomes the one in this request, so include it if they had their own.
+
+To undo a mass removal, list your end users and send the removed ones back in groups of up to 100. Skip everyone with a \`closedAt\` date. They need a new proof, and one missing proof refuses the whole group.
+
+### When someone closes their account
+
+A customer can [close their own account](/auto_drive/organizations/end_user_sign_in#close-an-account). They then appear in your list with both \`closedAt\` and \`removedAt\` set, and their customer reference stays reserved. If they come back, enroll them with the same address and reference and a new proof.
 
 
 ---

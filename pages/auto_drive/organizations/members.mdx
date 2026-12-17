@@ -1,0 +1,132 @@
+---
+title: Organization Members
+description: Invite, manage and remove members of an Auto Drive organization
+---
+
+# Members
+
+Members are the people on your team. They upload with your organization's credits, from the web app or with their own API keys. Admins also manage members, API keys and [end-user limits](/auto_drive/organizations/end_user_limits).
+
+| | Admin | Member |
+|---|:---:|:---:|
+| Upload with the organization's credits | ✓ | ✓ |
+| See the overview, files, usage and API keys | ✓ | ✓ |
+| Invite and remove people, change roles | ✓ | |
+| Create and delete organization API keys | ✓ | |
+| Set end-user limits, enroll and remove end users | ✓ | |
+
+> **Your customers are not members.** If you store files for your customers, enroll them as [end users](/auto_drive/organizations/sign_up_end_users) instead.
+
+---
+
+## Invite Someone
+
+1. Ask them to sign in to [ai3.storage](https://ai3.storage/), open **Profile** and click **Copy Public ID**. They send you the ID.
+2. Open **Organization → Overview** and scroll to **Members**.
+3. Paste their Public ID, choose **Member** or **Admin**, and click **Invite**.
+
+The invitation appears under **Pending invitations** and lasts 14 days. Inviting the same person again renews it, with the role you choose the second time. To cancel it, click **Revoke**.
+
+An organization can have up to 50 pending invitations.
+
+---
+
+## Accept an Invitation
+
+When you sign in, a banner says which organization invited you and as what role. Click **Review and join** to read what changes, then **Join**. Click **Decline** to refuse.
+
+After you join:
+
+- Your uploads use the organization's credits, in the web app and with your own API keys.
+- Other members see your Public ID and role, not your name or email. The usage report includes your uploads and the names of your API keys.
+- Your files stay yours.
+
+Before you join:
+
+- **Credits you bought stay on your personal account.** They aren't transferred, they keep expiring on schedule, and you can't use them while you are in the organization. If you have any left, Auto Drive asks you to confirm with **Join anyway**.
+- **Finish open payments first.** You can't join while a credit purchase is unresolved.
+- **You can be in one partner organization at a time.** To switch, leave the first one.
+
+If the admin who invited you is no longer an admin, the invitation stops working. Ask for a new one.
+
+---
+
+## Change a Role or Remove Someone
+
+In the **Members** table, pick a new role from the dropdown, or click **Remove**. Admins see **Leave** next to their own name. Members can't leave on their own, so they ask an admin to remove them.
+
+Someone you remove returns to their personal account and keeps their files. Organization API keys keep working, because they belong to the organization rather than to the person who created them.
+
+An organization always needs an admin, so the last one can't be removed or made a member. Make someone else an admin first. You also can't remove someone while they have an unresolved credit purchase.
+
+**Recent changes** lists who joined, left or changed role, and who did it.
+
+---
+
+## API Requests
+
+These requests need a [signed-in session](/auto_drive/organizations#calling-the-api) and refuse API keys. The web app makes them for you.
+
+### For admins
+
+| Request | What it does | Answer |
+|---|---|---|
+| `GET /organizations/{organizationId}/overview` | Members, credits, limits and end-user count. Any member can call it. | `200` |
+| `POST /organizations/{organizationId}/invitations` | Invite someone, or renew their invitation | `201` with the invitation |
+| `GET /organizations/{organizationId}/invitations` | List pending invitations | `200` |
+| `DELETE /organizations/{organizationId}/invitations/{invitationId}` | Revoke an invitation | `204` |
+| `PUT /organizations/{organizationId}/members/{publicId}` | Change a role | `204` |
+| `DELETE /organizations/{organizationId}/members/{publicId}` | Remove a member, or leave | `200` with the ID of the organization they returned to |
+| `GET /organizations/{organizationId}/membership-changes` | Who joined, left or changed role | `200` |
+
+A role is `admin` or `member`. For example, to invite someone:
+
+```bash
+curl -X POST "https://mainnet.auto-drive.autonomys.xyz/api/organizations/$ORG_ID/invitations" \
+  -H "Authorization: Bearer $ADMIN_ACCESS_TOKEN" \
+  -H "X-Auth-Provider: custom-jwt" \
+  -H "Content-Type: application/json" \
+  -d '{ "publicId": "<their Public ID>", "role": "member" }'
+```
+
+```json
+{
+  "id": "<invitation ID>",
+  "organizationId": "<organization ID>",
+  "publicId": "<their Public ID>",
+  "role": "member",
+  "invitedBy": "<your Public ID>",
+  "createdAt": "2026-12-17T10:00:00.000Z",
+  "expiresAt": "2026-12-31T10:00:00.000Z"
+}
+```
+
+To change a role, send the new one:
+
+```bash
+curl -X PUT "https://mainnet.auto-drive.autonomys.xyz/api/organizations/$ORG_ID/members/<their Public ID>" \
+  -H "Authorization: Bearer $ADMIN_ACCESS_TOKEN" \
+  -H "X-Auth-Provider: custom-jwt" \
+  -H "Content-Type: application/json" \
+  -d '{ "role": "admin" }'
+```
+
+### For the person invited
+
+| Request | What it does | Answer |
+|---|---|---|
+| `GET /organizations/invitations/received` | List your invitations | `200` |
+| `POST /organizations/invitations/{invitationId}/accept` | Join | `200` with `organizationId` |
+| `POST /organizations/invitations/{invitationId}/decline` | Decline | `204` |
+
+If you still have purchased credits, accepting answers `409` with `"error": "UNUSED_PURCHASED_CREDITS"`. To join anyway, send the request again with `{ "allowUnusedCredits": true }`.
+
+### Errors
+
+| Status | Meaning |
+|---|---|
+| `400` | A missing Public ID, or a role other than `admin` or `member` |
+| `401` | The session is missing or has expired |
+| `403` | You aren't an admin of this organization, or you used an API key |
+| `404` | No such user, member or invitation |
+| `409` | The change isn't possible right now. The message says why: for example, they are already a member, they are the last admin, or they have an unresolved payment. |
