@@ -1233,7 +1233,7 @@ Storage on Auto Drive is paid for with **credits**. Beyond the free monthly tier
 [ai3.storage](https://ai3.storage/) provides an intuitive web interface for managing your files and account:
 
 - Drag and drop file uploads and folders
-- Share files via direct link or Public ID
+- Share files with a link
 - Manage API keys
 - Track and purchase upload credits
 
@@ -1270,7 +1270,7 @@ Every account includes a free monthly allocation. When you need more, there are 
 
 ### Requesting a Grant
 
-If your project needs more storage during development, submit your **Auto Drive Public ID** via the [credits request form](https://forms.gle/EAPzicXcbP7gH2uT6) to request a grant from the Autonomys team.
+If your project needs more storage during development, submit your **Auto Drive Public ID** ([where to find it](/auto_drive/public_id)) via the [credits request form](https://forms.gle/EAPzicXcbP7gH2uT6) to request a grant from the Autonomys team.
 
 ### Pay with AI3
 
@@ -1921,7 +1921,7 @@ Members are the people on your team. They upload with your organization's credit
 
 ## Invite Someone
 
-1. Ask them to sign in to [ai3.storage](https://ai3.storage/), open **Profile** and click **Copy Public ID**. They send you the ID.
+1. Ask them to sign in to [ai3.storage](https://ai3.storage/), open **Profile** and click **Copy Public ID**. They send you the ID. See [Find Your Public ID](/auto_drive/public_id).
 2. Open **Organization → Overview** and scroll to **Members**.
 3. Paste their Public ID, choose **Member** or **Admin**, and click **Invite**.
 
@@ -2582,6 +2582,49 @@ For full details, see the [Auto Drive Terms of Use](https://autonomys.xyz/auto-d
 - [Pay with AI3 & USDC — Developer Integration](/sdk/auto-drive/pay_with_ai3#pay-with-usdc) — integrate USDC credit purchasing into your own application
 - [File Encryption Specification](/sdk/auto-drive/encryption)
 - [Auto Drive SDK](/sdk/auto-drive)
+
+
+---
+
+### File: auto_drive/public_id.mdx
+
+---
+title: Find Your Public ID
+description: Where to find your Auto Drive Public ID and what it is for
+---
+
+# Find Your Public ID
+
+Your **Public ID** tells other people and the Autonomys team which Auto Drive account is yours. It looks like this:
+
+\`\`\`text
+3f2b8c1e-6d4a-5b7f-9c0d-1e2f3a4b5c6d
+\`\`\`
+
+You need it to:
+
+- **Join an organization.** Send it to an admin, who uses it to [invite you](/auto_drive/organizations/members#invite-someone).
+- **Request a grant** of [storage credits](/auto_drive#requesting-a-grant).
+- **Receive a shared file.** Someone can [share a file with you](/sdk/auto-drive/overview_setup#sharing-files) through the API.
+
+---
+
+## Copy Your Public ID
+
+1. Sign in to [ai3.storage](https://ai3.storage/). If it's your first time, accept the terms of use.
+2. In the left sidebar, under **Account**, click **Profile**.
+3. Click **Copy Public ID**. You can now paste it anywhere.
+
+You can also click your picture in the top right corner. Your Public ID is below your name, shortened to fit. Click it to copy the whole ID.
+
+---
+
+## Good to Know
+
+- **Each sign-in method has its own Public ID.** Signing in with Google and with GitHub gives you two separate accounts, even if both use the same email. Before you send your ID, check that you are signed in the way you usually do.
+- **It doesn't change** while you sign in the same way.
+- **It's safe to share.** It doesn't show your name or email, and nobody can sign in with it.
+- **It isn't your organization ID.** If you work with the API, see [Find your organization ID](/auto_drive/organizations#find-your-organization-id).
 
 
 ---
@@ -5986,7 +6029,7 @@ The API is organized into several main categories:
 - Object metadata management and access control
 - \`GET /objects\` - List your uploaded objects
 - \`GET /objects/search\` - Search objects by name or CID
-- \`POST /objects/share\` - Share objects and manage permissions
+- \`POST /objects/\{cid\}/share\` - Share an object with another user, by their [Public ID](/auto_drive/public_id)
 
 ### Download Endpoints
 - Support for password-protected downloads
@@ -6643,9 +6686,24 @@ Access the dashboard at [Auto Drive](https://ai3.storage/) and sign in with Goog
 
 ### Sharing files
 
-You can share files directly from the dashboard by clicking the \`Share\` button next to any file. You can share using a direct link or provide a user's public ID to share all their files.
+To share a file from the dashboard, open the **⋮** menu next to it and click **Share**. You can then copy one of two links:
+
+- **Copy download link** downloads the file.
+- **Copy details link** opens the file's page in Auto Drive.
 
 ![Auto-Drive-5](/developers/Auto-Drive-5.png)
+
+To share a file with another Auto Drive user, send their [Public ID](/auto_drive/public_id) to the API. The file then appears under **Shared with me** in their dashboard:
+
+\`\`\`bash
+curl -X POST "https://mainnet.auto-drive.autonomys.xyz/api/objects/\$CID/share" \
+  -H "Authorization: Bearer \$API_KEY" \
+  -H "X-Auth-Provider: apikey" \
+  -H "Content-Type: application/json" \
+  -d '\{ "publicId": "<their Public ID>" \}'
+\`\`\`
+
+Sharing doesn't make a file private. Anyone who has its CID can download it, so [encrypt](/sdk/auto-drive/encryption) files that must stay private.
 
 ## Installation
 
