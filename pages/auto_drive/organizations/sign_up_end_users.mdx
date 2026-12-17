@@ -1,0 +1,322 @@
+---
+title: Sign Up End Users
+description: Enroll your customers as Auto Drive end users, with enrollment proofs, requests and errors
+---
+
+# Sign Up End Users
+
+An **end user** is one of your customers. Each one gets a separate identity on Auto Drive, owns the files they upload and is limited by a quota you set. They never see Auto Drive or create an account: your app and your backend do it for them.
+
+This page is for organization admins and the developers who build the integration.
+
+---
+
+## Before You Start
+
+Do this once per organization:
+
+1. **Register your app's origin.** Send Auto Drive your app's `https` origin, such as `https://app.example.com`, and we register it on your organization. Ask for the address of the **auth API** at the same time, shown as `AUTH_API` on these pages.
+2. **Set your limits.** End users can't upload until an admin sets the per-person maximum and the daily upload limit. See [End-User Limits](/auto_drive/organizations/end_user_limits#set-the-limits).
+3. **Create an API key for your backend** with the `end_user_enrollment` and `usage` scopes. See [API Keys & Scopes](/auto_drive/organizations/api_keys#create-a-key).
+4. **Find your [organization ID](/auto_drive/organizations#find-your-organization-id).**
+
+> **Your origin is only a name in the signed messages.** It never has to open a website, so it also works for mobile apps. It can stay the same if your domain changes.
+
+---
+
+## How It Works
+
+To sign someone up, you need their consent. Their device signs a short message with their own wallet key, and your backend sends that signature to Auto Drive. This is the **enrollment proof**.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant D as Your app<br/>(customer's device)
+    participant B as Your backend
+    participant Auth as Auto Drive<br/>auth API
+    participant API as Auto Drive<br/>API
+
+    D->>Auth: Ask for a nonce
+    Auth-->>D: nonce, valid for 10 minutes
+    Note over D: Signs the enrollment message<br/>with the customer's key
+    D->>B: address, message, signature
+    Note over B: Adds a customer reference<br/>and, optionally, a quota
+    B->>API: Enroll (organization API key)
+    Note over API: Checks the proof,<br/>then enrolls the customer
+    API-->>B: The enrolled end user
+    B-->>D: Signed up
+    Note over D,API: The device can now sign in and upload
+```
+
+All of this has to finish within the nonce's 10 minutes. Enroll people while they are using your app. You can't collect proofs and send them later.
+
+---
+
+## Step 1: Create a Key on the Device
+
+Each customer needs their own Ethereum wallet key, created and kept on their device. An ordinary key works. It needs no tokens, because signing happens off-chain and costs nothing. Smart contract wallets aren't supported.
+
+The address of this key is the customer's identity on Auto Drive. Whoever has the key can open their files, so:
+
+- Keep it on the device, never on your servers.
+- Give the customer a way to get it back, such as a recovery code your app derives the key from. With the same key, they can [sign in on a new device](/auto_drive/organizations/end_user_sign_in#restore-files-on-a-new-device).
+
+---
+
+## Step 2: Sign the Enrollment Proof
+
+The device asks the auth API for a nonce and signs an [EIP-4361](https://eips.ethereum.org/EIPS/eip-4361) message that contains it. Each field has to match exactly:
+
+| Field | Value |
+|---|---|
+| `statement` | `Enrol as a partner end user on Auto Drive.` |
+| `uri` | Your registered origin, such as `https://app.example.com` |
+| `domain` | The host of that origin, such as `app.example.com` |
+| `address` | The customer's address, with its checksum (mixed case) |
+| `chainId` | `870` |
+| `nonce` | From `POST /users/web3/nonce`, used only once |
+| `expirationTime` | The `expiresAt` that came with the nonce |
+
+> **Copy the statement exactly.** It spells "Enrol" with one "l" and ends with a period.
+
+This example uses [viem](https://viem.sh/) and runs in the browser and in Node.js:
+
+```typescript
+import type { LocalAccount } from 'viem'
+import { createSiweMessage } from 'viem/siwe'
+
+const AUTH_API = '<auth API address from Auto Drive>'
+const ORIGIN = 'https://app.example.com' // your registered origin
+
+// Gets a fresh nonce and signs a message with the customer's key.
+export async function signForAutoDrive(account: LocalAccount, statement: string) {
+  const res = await fetch(`${AUTH_API}/users/web3/nonce`, { method: 'POST' })
+  const { nonce, expiresAt } = await res.json()
+
+  const message = createSiweMessage({
+    domain: new URL(ORIGIN).host,
+    address: account.address,
+    statement,
+    uri: ORIGIN,
+    version: '1',
+    chainId: 870,
+    nonce,
+    issuedAt: new Date(),
+    expirationTime: new Date(expiresAt),
+  })
+  const signature = await account.signMessage({ message })
+
+  return { address: account.address, message, signature }
+}
+
+// Send the result to your backend.
+export const createEnrollmentProof = (account: LocalAccount) =>
+  signForAutoDrive(account, 'Enrol as a partner end user on Auto Drive.')
+```
+
+The signed message looks like this:
+
+```text
+app.example.com wants you to sign in with your Ethereum account:
+0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed
+
+Enrol as a partner end user on Auto Drive.
+
+URI: https://app.example.com
+Version: 1
+Chain ID: 870
+Nonce: <nonce>
+Issued At: 2026-12-17T10:00:00.000Z
+Expiration Time: 2026-12-17T10:10:00.000Z
+```
+
+The proof shows that the owner of the address agreed to join your organization. It doesn't cover the customer reference or the quota, which your backend adds next.
+
+---
+
+## Step 3: Enroll from Your Backend
+
+Your backend sends the proof with its API key:
+
+```bash
+curl -X POST "https://mainnet.auto-drive.autonomys.xyz/api/organizations/$ORG_ID/end-users" \
+  -H "Authorization: Bearer $ORG_API_KEY" \
+  -H "X-Auth-Provider: apikey" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "endUsers": [
+      {
+        "address": "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed",
+        "customerReference": "customer-1234",
+        "uploadQuotaBytes": 5368709120,
+        "enrollmentProof": {
+          "message": "<the signed message>",
+          "signature": "0x…"
+        }
+      }
+    ]
+  }'
+```
+
+| Field | Required | Notes |
+|---|:---:|---|
+| `address` | Yes | The customer's address |
+| `customerReference` | Yes | Your own ID for the customer. 1 to 128 letters, digits, `.`, `_`, `:` or `-`. |
+| `uploadQuotaBytes` | No | Their own quota, up to your per-person maximum. Leave it out to use the [default](/auto_drive/organizations/end_user_limits#how-a-persons-quota-works). |
+| `enrollmentProof` | For new people | The `message` and `signature` from the device |
+
+You can enroll up to 100 people in one request. Either all of them are enrolled or none are.
+
+The answer is `201`, with the end users in the same order:
+
+```json
+{
+  "endUsers": [
+    {
+      "address": "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed",
+      "publicId": "<Auto Drive public ID>",
+      "customerReference": "customer-1234",
+      "uploadQuotaBytes": 5368709120,
+      "createdAt": "2026-12-17T10:01:00.000Z",
+      "removedAt": null,
+      "closedAt": null
+    }
+  ]
+}
+```
+
+The customer is signed up. Their device can now [sign in and upload](/auto_drive/organizations/end_user_sign_in).
+
+### Choose the customer reference carefully
+
+- **It is permanent.** An address keeps its reference, and a reference is never given to another address, even after you remove the person.
+- **It must not be personal data.** It appears in usage reports and stays reserved after the person leaves. Use a random or internal ID, never a name or an email address.
+
+### When you don't need a proof
+
+- You send the same enrollment again after it succeeded, for example because the first answer timed out
+- You enroll someone again after removing them
+
+People who closed their own account always need a new proof.
+
+---
+
+## If Enrollment Is Refused
+
+A refused request enrolls nobody and uses up none of its proofs. Fix the problem and send the request again while the proofs are still valid.
+
+If a proof is the problem, the answer is a `400` that names the entry by its position in your list, starting at 0:
+
+```json
+{
+  "error": "The enrolment proof has expired",
+  "reason": "enrollment_proof_expired",
+  "index": 0
+}
+```
+
+| `reason` | What to do |
+|---|---|
+| `enrollment_proof_missing` | Add the proof from the device |
+| `enrollment_proof_invalid` | Check the statement, the chain ID (870), the address and the signature. Every entry also needs its own nonce. |
+| `enrollment_proof_expired` | The nonce expired or was already used. Get a new one and sign again. |
+| `enrollment_proof_origin_mismatch` | Use your registered origin as `uri` and its host as `domain` |
+
+Other errors:
+
+| Status | Meaning | What to do |
+|---|---|---|
+| `400` without a `reason` | A field or address is invalid, something appears twice in the list, or the quota is above your per-person maximum | Fix the request |
+| `401` | The API key is missing, wrong, expired or deleted | Check the key and both headers |
+| `403` | The key lacks the `end_user_enrollment` scope or belongs to another organization, or the person signed in isn't an admin | Use the right key |
+| `404` | This isn't a partner organization | Check the organization ID |
+| `409` | The address or customer reference conflicts with an existing one, or you reached your maximum number of end users | See below |
+| `503` | Too many changes at once. Nothing was changed. | Send the same request again |
+
+### Fixing a 409
+
+For privacy, the message doesn't say which entry conflicts or why. [List your end users](#list-end-users) and check whether:
+
+- The address is already enrolled with a different customer reference. Use the original reference.
+- The reference already belongs to another address. Give the new customer a different one.
+- The person is already enrolled with a different quota. [Change the quota](#change-someones-quota) instead.
+
+If none of these apply, the address belongs to another Auto Drive user and can't be enrolled. Create a new key on the device.
+
+If you reached the maximum number of end users, the message says so. **Organization → Overview** shows how many you have and how many you can have. People you removed don't count.
+
+---
+
+## Manage End Users
+
+The web app shows how many end users you have, but doesn't list them. You manage them through the API.
+
+### What an admin can request
+
+A signed-in organization admin can make all of these requests. For your backend, use an API key with the scope shown:
+
+| Request | What it does | API key scope |
+|---|---|---|
+| `POST /organizations/{organizationId}/end-users` | Enroll people, or enroll them again | `end_user_enrollment` |
+| `GET /organizations/{organizationId}/end-users` | List end users | `end_user_enrollment` or `end_user_removal` |
+| `PATCH /organizations/{organizationId}/end-users/{address}` | Change someone's quota | `end_user_enrollment` |
+| `DELETE /organizations/{organizationId}/end-users/{address}` | Remove someone | `end_user_removal` |
+| `PUT /organizations/{organizationId}/max-end-user-quota` | Set the [per-person maximum](/auto_drive/organizations/end_user_limits#api-requests) | None: admins only |
+| `PUT /organizations/{organizationId}/default-end-user-quota` | Set the [per-person default](/auto_drive/organizations/end_user_limits#api-requests) | None: admins only |
+| `PUT /organizations/{organizationId}/daily-upload-limit` | Set the [daily upload limit](/auto_drive/organizations/end_user_limits#api-requests) | None: admins only |
+
+Signed-in admins send `X-Auth-Provider: custom-jwt` with their access token instead of an API key. See [Calling the API](/auto_drive/organizations#calling-the-api). Members who aren't admins can't make any of these requests.
+
+Admins can also manage [members](/auto_drive/organizations/members#api-requests) and [API keys](/auto_drive/organizations/api_keys#api-requests) through the API.
+
+Enrolling, changing a quota and removing are safe to send again after a timeout or a `503`.
+
+### List end users
+
+```bash
+curl "https://mainnet.auto-drive.autonomys.xyz/api/organizations/$ORG_ID/end-users?limit=100&offset=0" \
+  -H "Authorization: Bearer $ORG_API_KEY" \
+  -H "X-Auth-Provider: apikey"
+```
+
+The answer has `endUsers`, oldest first, and `totalCount`. `limit` can be 1 to 500 and is 100 if you leave it out. The list includes people you removed:
+
+| Field | Meaning |
+|---|---|
+| `uploadQuotaBytes` | Their own quota, or `null` if they follow the default |
+| `removedAt` | When you removed them, or `null` |
+| `closedAt` | When they closed their own account, or `null` |
+
+### Change someone's quota
+
+```bash
+curl -X PATCH "https://mainnet.auto-drive.autonomys.xyz/api/organizations/$ORG_ID/end-users/0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed" \
+  -H "Authorization: Bearer $ORG_API_KEY" \
+  -H "X-Auth-Provider: apikey" \
+  -H "Content-Type: application/json" \
+  -d '{ "uploadQuotaBytes": 10737418240 }'
+```
+
+The answer is `200` with the end user. The new quota applies within a minute. Send `null` to make them follow the default again.
+
+A quota above your per-person maximum gets a `400`. Someone you removed gets a `404`: enroll them again first.
+
+### Remove someone
+
+```bash
+curl -X DELETE "https://mainnet.auto-drive.autonomys.xyz/api/organizations/$ORG_ID/end-users/0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed" \
+  -H "Authorization: Bearer $ORG_REMOVAL_KEY" \
+  -H "X-Auth-Provider: apikey"
+```
+
+The answer is `204`, also if they were already removed. Within a minute they can't upload anymore. They can still sign in, and list, download and delete their own files.
+
+### Enroll someone again
+
+Send the same request as in [step 3](#step-3-enroll-from-your-backend), without a proof. Use the same address and the same customer reference. Their quota becomes the one in this request, so include it if they had their own.
+
+To undo a mass removal, list your end users and send the removed ones back in groups of up to 100. Skip everyone with a `closedAt` date. They need a new proof, and one missing proof refuses the whole group.
+
+### When someone closes their account
+
+A customer can [close their own account](/auto_drive/organizations/end_user_sign_in#close-an-account). They then appear in your list with both `closedAt` and `removedAt` set, and their customer reference stays reserved. If they come back, enroll them with the same address and reference and a new proof.

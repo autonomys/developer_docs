@@ -1,0 +1,101 @@
+---
+title: Auto Drive Organizations
+description: How partner organizations, members and end users work on Auto Drive
+---
+
+# Organizations
+
+A **partner organization** is a shared Auto Drive account for a company or team. Everyone in it uploads with the same credits. If you build a product on Auto Drive, your organization can also store files for your own customers, who never need an Auto Drive account.
+
+> **Auto Drive creates partner organizations.** To get one, reach out on the [forum](https://forum.autonomys.xyz/) or in [Discord](https://autonomys.xyz/discord).
+
+---
+
+## Who Is in an Organization
+
+| | Admin | Member | End user |
+|---|---|---|---|
+| **Who they are** | Your staff | Your staff | Your customers |
+| **How they join** | Accept an invitation | Accept an invitation | Your backend enrolls them through the API |
+| **How they sign in** | [ai3.storage](https://ai3.storage/), with any sign-in method | Same as admins | Your app, with a wallet key on their device |
+| **What they can use** | Everything below, plus members, API keys and limits | The organization's overview, files, usage and list of API keys | Only their own files |
+| **Who pays for uploads** | The organization | The organization | The organization, up to a quota you set |
+
+Your files stay yours in every role: each person owns what they upload, even though the organization pays for it.
+
+---
+
+## In the Web App
+
+Sign in to [ai3.storage](https://ai3.storage/). Once you belong to an organization, an **Organization** section appears in the left sidebar:
+
+| Page | What it shows |
+|---|---|
+| **Overview** | Credits left, the number of end users and their limits, and the members |
+| **Files** | Files uploaded with the organization's API keys |
+| **Usage** | Uploads, downloads and credits, by API key and by customer reference |
+| **API keys** | Keys that belong to the organization |
+
+Every member sees all four pages. Only admins can change members, API keys and limits. Files your members and end users upload don't appear under **Files**, because they belong to the person who uploaded them.
+
+---
+
+## Credits
+
+Your organization has no free monthly allowance. It uploads with the credits you buy, plus any free credits Auto Drive grants you.
+
+To buy credits, open **Organization → Overview** and click **Buy credits**. Organization API keys can't buy them.
+
+> **Only someone who joined the organization with a Google sign-in can buy credits for it.** Each sign-in method is a separate Auto Drive account. If a member who joined with GitHub signs in with Google to pay, the credits go to a personal account and aren't transferred. Make sure at least one person on your team joins with Google.
+
+Uploads stop when the credits run out. To keep an eye on them from your backend, read `pendingUploadCredits` from [your account](#find-your-organization-id). It is the number of bytes left.
+
+---
+
+## Calling the API
+
+The base URL is:
+
+```
+https://mainnet.auto-drive.autonomys.xyz/api
+```
+
+Every request needs a credential in two headers. There are two kinds:
+
+**An organization API key**, for your backend. It can enroll and manage end users, work with files and read usage, depending on its [scopes](/auto_drive/organizations/api_keys).
+
+```http
+Authorization: Bearer <organization API key>
+X-Auth-Provider: apikey
+```
+
+**An admin's session**, for managing the organization itself: members, API keys and limits. These requests refuse every API key, so a leaked key can't invite people, create more keys or raise your limits.
+
+```http
+Authorization: Bearer <admin's access token>
+X-Auth-Provider: custom-jwt
+```
+
+The access token is the one Auto Drive issues when the admin signs in, and it lasts an hour. The web app sends these requests for you, so use the web app unless you are building your own admin tools.
+
+### Find your organization ID
+
+Most requests need your organization's ID. Read it from your account, with a key that has the `usage` scope or full access:
+
+```bash
+curl "https://mainnet.auto-drive.autonomys.xyz/api/accounts/@me" \
+  -H "Authorization: Bearer $ORG_API_KEY" \
+  -H "X-Auth-Provider: apikey"
+```
+
+In the answer, `organizationId` is your organization's ID and `id` is your account's ID, which the [usage report](/auto_drive/organizations/end_user_limits#see-what-each-person-used) needs.
+
+---
+
+## Where to Go Next
+
+- [Members](/auto_drive/organizations/members): invite your team and manage roles
+- [API Keys & Scopes](/auto_drive/organizations/api_keys): create keys for your backend
+- [End-User Limits & Usage](/auto_drive/organizations/end_user_limits): decide how much your customers can upload
+- [Sign Up End Users](/auto_drive/organizations/sign_up_end_users): enroll your customers, step by step
+- [End-User Sign-In & Files](/auto_drive/organizations/end_user_sign_in): what your app does on a customer's device

@@ -31,9 +31,24 @@ Access the dashboard at [Auto Drive](https://ai3.storage/) and sign in with Goog
 
 ### Sharing files
 
-You can share files directly from the dashboard by clicking the `Share` button next to any file. You can share using a direct link or provide a user's public ID to share all their files.
+To share a file from the dashboard, open the **⋮** menu next to it and click **Share**. You can then copy one of two links:
+
+- **Copy download link** downloads the file.
+- **Copy details link** opens the file's page in Auto Drive.
 
 ![Auto-Drive-5](/developers/Auto-Drive-5.png)
+
+To share a file with another Auto Drive user, send their [Public ID](/auto_drive/public_id) to the API. The file then appears under **Shared with me** in their dashboard:
+
+```bash
+curl -X POST "https://mainnet.auto-drive.autonomys.xyz/api/objects/$CID/share" \
+  -H "Authorization: Bearer $API_KEY" \
+  -H "X-Auth-Provider: apikey" \
+  -H "Content-Type: application/json" \
+  -d '{ "publicId": "<their Public ID>" }'
+```
+
+Sharing doesn't make a file private. Anyone who has its CID can download it, so [encrypt](/sdk/auto-drive/encryption) files that must stay private.
 
 ## Installation
 

@@ -29,7 +29,7 @@ The API is organized into several main categories:
 - Object metadata management and access control
 - `GET /objects` - List your uploaded objects
 - `GET /objects/search` - Search objects by name or CID
-- `POST /objects/share` - Share objects and manage permissions
+- `POST /objects/{cid}/share` - Share an object with another user, by their [Public ID](/auto_drive/public_id)
 
 ### Download Endpoints
 - Support for password-protected downloads

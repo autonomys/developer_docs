@@ -1,0 +1,168 @@
+---
+title: End-User Limits & Usage
+description: Set upload limits for end users and see what each person used on Auto Drive
+---
+
+# End-User Limits & Usage
+
+Your organization pays for what your end users upload. Three settings decide how much that can be. Only an admin can change them, signed in. API keys can't, so a leaked key can't raise them.
+
+**End users can't upload until you set the per-person maximum and the daily upload limit.**
+
+| Setting | What it limits | Before you set it |
+|---|---|---|
+| **Per-person maximum** | The most any one end user can upload in total | 0, so nobody can upload |
+| **Per-person default** (optional) | The quota of everyone you don't give a quota of their own | They get the maximum |
+| **Daily upload limit** | The most your whole organization can upload in any 24 hours | End users can't upload. Members and API keys can. |
+
+---
+
+## Set the Limits
+
+Open **Organization → Overview** and find **End users**. Set the three limits in this order:
+
+1. **Per-person maximum.** Enter an amount and click **Save**.
+2. **Per-person default.** Set it below the maximum if you want room to give some people more later.
+3. **Daily upload limit.** Set it to several times what you expect to upload on a normal day.
+
+The order matters. End users can't upload until the daily limit is set, so nobody gets the whole maximum while you are still setting the default.
+
+> **Raising the maximum later?** Set a default first. Without one, everybody who has no quota of their own gets the new maximum at once.
+
+### The daily upload limit
+
+It counts every upload in the last 24 hours, from end users, members and API keys alike. It protects you if a faulty app release or a leaked key starts uploading without stopping.
+
+- **0** pauses all uploads until you raise it.
+- **Switch off** removes the limit. The web app asks you to confirm, because nothing then limits what is uploaded in a day.
+
+---
+
+## How a Person's Quota Works
+
+Auto Drive uses the first of these that is set:
+
+1. The person's own quota
+2. The per-person default
+3. The per-person maximum
+
+The result is never more than the maximum. For example, with a maximum of 10 GB and a default of 2 GB:
+
+| Person | Their quota |
+|---|---|
+| No quota of their own | 2 GB |
+| Own quota of 5 GB | 5 GB |
+| Own quota of 5 GB, after you lower the maximum to 3 GB | 3 GB |
+
+Good to know:
+
+- **The quota is a total and never resets.** It isn't monthly.
+- **Deleting a file doesn't give quota back**, because the data stays on the network.
+- **Lowering a quota deletes nothing.** If someone has already used more than their new quota, only their next uploads are refused.
+- **Quota follows the customer reference.** Files you upload with an API key and the same reference in `X-Customer-Reference` count too.
+
+To give one person a different quota, see [Change someone's quota](/auto_drive/organizations/sign_up_end_users#change-someones-quota).
+
+### Downloads
+
+End users download the files they uploaded for free. These downloads don't use your organization's download allowance. Each person can download up to 3 times what they have uploaded in any 24 hours, unless you agreed on a different multiple with Auto Drive. That covers restoring everything on a new device.
+
+Files someone shared with them count against your download allowance.
+
+---
+
+## When an Upload Is Refused
+
+An upload over a limit gets a `402`, and the message says which limit it reached.
+
+| The message mentions | What to do |
+|---|---|
+| What the organization's admins still need to set | Set the per-person maximum, the daily upload limit, or both |
+| The end user's upload quota | Raise that person's quota |
+| The account's daily upload limit | Wait until earlier uploads are more than 24 hours old, or raise the limit |
+| Not enough or insufficient credits | [Buy credits](/auto_drive/organizations#credits) for the organization |
+
+Auto Drive checks twice. A new upload is refused if nothing is left of the quota or the daily limit. Completing an upload is refused if the file is too large for what is left, or if the organization doesn't have enough credits for it. In that case, the parts already sent are kept, so fix the cause and complete the same upload again.
+
+---
+
+## See What Each Person Used
+
+Every upload an end user makes is recorded under their customer reference, so the usage report has one row per person. Their free downloads appear there too.
+
+In the web app, open **Organization → Usage**, choose the dates and look at the customer references. **Export** downloads the tables as CSV.
+
+From your backend, use a key with the `usage` scope and your [account ID](/auto_drive/organizations#find-your-organization-id):
+
+```bash
+curl "https://mainnet.auto-drive.autonomys.xyz/api/accounts/$ACCOUNT_ID/usage-report?from=2026-12-01&to=2027-01-01" \
+  -H "Authorization: Bearer $ORG_API_KEY" \
+  -H "X-Auth-Provider: apikey"
+```
+
+The people are in `customerReferences`. Usage without a reference is added up in one row, where `customerReference` is `null`. Byte counts are strings, and `ai3Value` is in shannons (1 AI3 is 10¹⁸ shannons):
+
+```json
+{
+  "customerReferences": [
+    {
+      "customerReference": "customer-1234",
+      "uploadCount": 12,
+      "uploadBytes": "52428800",
+      "purchasedBytes": "52428800",
+      "freeCreditBytes": "0",
+      "ai3Value": "…",
+      "downloadCount": 3,
+      "downloadBytes": "10485760"
+    }
+  ]
+}
+```
+
+- `from` is included and `to` isn't, so the example covers all of December. Dates are in UTC.
+- For CSV, add `&format=csv&table=customerReferences`.
+- For every single upload and download, call `/accounts/{accountId}/usage-report/interactions` with the same dates.
+
+### Tag uploads from your backend
+
+If your backend uploads files for your customers, send your reference for the customer with each upload. The report then shows usage per customer, even for customers who aren't end users.
+
+| How you upload | Where the reference goes |
+|---|---|
+| API | The `X-Customer-Reference` header on `POST /uploads/file` or `POST /uploads/folder` |
+| SDK, v1.8.0 or later | The `customerReference` option of the [upload functions](/sdk/auto-drive/available_functions#upload-operations) |
+| S3 | The `x-amz-meta-customer-reference` metadata header |
+
+As with enrollment, [never use personal data](/auto_drive/organizations/sign_up_end_users#choose-the-customer-reference-carefully) as a reference.
+
+> **These files belong to your organization.** If the customer is an end user, the upload uses up their quota, but the file isn't in their file list. To give them a file of their own, [upload it from their device](/auto_drive/organizations/end_user_sign_in#upload-a-file).
+
+---
+
+## API Requests
+
+These requests need an admin's [signed-in session](/auto_drive/organizations#calling-the-api). Every API key gets a `403`.
+
+| Request | Body |
+|---|---|
+| `PUT /organizations/{organizationId}/max-end-user-quota` | `{ "maxEndUserQuotaBytes": 10737418240 }` |
+| `PUT /organizations/{organizationId}/default-end-user-quota` | `{ "defaultEndUserQuotaBytes": 2147483648 }` |
+| `PUT /organizations/{organizationId}/daily-upload-limit` | `{ "dailyUploadLimitBytes": 107374182400 }` |
+
+Amounts are whole bytes. The web app counts 1 GB as 1,073,741,824 bytes (1024³), so the examples above are 10 GB, 2 GB and 100 GB.
+
+```bash
+curl -X PUT "https://mainnet.auto-drive.autonomys.xyz/api/organizations/$ORG_ID/max-end-user-quota" \
+  -H "Authorization: Bearer $ADMIN_ACCESS_TOKEN" \
+  -H "X-Auth-Provider: custom-jwt" \
+  -H "Content-Type: application/json" \
+  -d '{ "maxEndUserQuotaBytes": 10737418240 }'
+```
+
+Each request answers `200` with the saved value.
+
+- **To remove the default**, send `{ "defaultEndUserQuotaBytes": null }`. People without their own quota then get the maximum.
+- **To switch off the daily limit**, send `{ "dailyUploadLimitBytes": null, "acknowledgeNoDailyLimit": true }`. Without the second field, the answer is a `400`.
+- A default above the maximum is refused with a `400`.
+
+To read the current values, call `GET /organizations/{organizationId}/overview`.
