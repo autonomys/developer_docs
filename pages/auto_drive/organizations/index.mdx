@@ -40,6 +40,18 @@ Every member sees all four pages. Only admins can change members, API keys and l
 
 ---
 
+## Credits
+
+Your organization has no free monthly allowance. It uploads with the credits you buy, plus any free credits Auto Drive grants you.
+
+To buy credits, open **Organization → Overview** and click **Buy credits**. Organization API keys can't buy them.
+
+> **Only someone who joined the organization with a Google sign-in can buy credits for it.** Each sign-in method is a separate Auto Drive account. If a member who joined with GitHub signs in with Google to pay, the credits go to a personal account and aren't transferred. Make sure at least one person on your team joins with Google.
+
+Uploads stop when the credits run out. To keep an eye on them from your backend, read `pendingUploadCredits` from [your account](#find-your-organization-id). It is the number of bytes left.
+
+---
+
 ## Calling the API
 
 The base URL is:

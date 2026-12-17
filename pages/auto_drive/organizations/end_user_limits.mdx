@@ -80,9 +80,9 @@ An upload over a limit gets a `402`, and the message says which limit it reached
 | What the organization's admins still need to set | Set the per-person maximum, the daily upload limit, or both |
 | The end user's upload quota | Raise that person's quota |
 | The account's daily upload limit | Wait until earlier uploads are more than 24 hours old, or raise the limit |
-| Not enough or insufficient credits | Add credits with [AI3](/auto_drive/pay_with_ai3) or [USDC](/auto_drive/pay_with_usdc) |
+| Not enough or insufficient credits | [Buy credits](/auto_drive/organizations#credits) for the organization |
 
-Auto Drive checks twice. A new upload is refused if nothing is left, and completing an upload is refused if the file is too large for what is left. In the second case, the parts already sent are kept, so fix the cause and complete the same upload again.
+Auto Drive checks twice. A new upload is refused if nothing is left of the quota or the daily limit. Completing an upload is refused if the file is too large for what is left, or if the organization doesn't have enough credits for it. In that case, the parts already sent are kept, so fix the cause and complete the same upload again.
 
 ---
 
@@ -100,7 +100,7 @@ curl "https://mainnet.auto-drive.autonomys.xyz/api/accounts/$ACCOUNT_ID/usage-re
   -H "X-Auth-Provider: apikey"
 ```
 
-The people are in `customerReferences`. Byte counts are strings:
+The people are in `customerReferences`. Usage without a reference is added up in one row, where `customerReference` is `null`. Byte counts are strings, and `ai3Value` is in shannons (1 AI3 is 10¹⁸ shannons):
 
 ```json
 {
@@ -122,6 +122,20 @@ The people are in `customerReferences`. Byte counts are strings:
 - `from` is included and `to` isn't, so the example covers all of December. Dates are in UTC.
 - For CSV, add `&format=csv&table=customerReferences`.
 - For every single upload and download, call `/accounts/{accountId}/usage-report/interactions` with the same dates.
+
+### Tag uploads from your backend
+
+If your backend uploads files for your customers, send your reference for the customer with each upload. The report then shows usage per customer, even for customers who aren't end users.
+
+| How you upload | Where the reference goes |
+|---|---|
+| API | The `X-Customer-Reference` header on `POST /uploads/file` or `POST /uploads/folder` |
+| SDK, v1.8.0 or later | The `customerReference` option of the [upload functions](/sdk/auto-drive/available_functions#upload-operations) |
+| S3 | The `x-amz-meta-customer-reference` metadata header |
+
+As with enrollment, [never use personal data](/auto_drive/organizations/sign_up_end_users#choose-the-customer-reference-carefully) as a reference.
+
+> **These files belong to your organization.** If the customer is an end user, the upload uses up their quota, but the file isn't in their file list. To give them a file of their own, [upload it from their device](/auto_drive/organizations/end_user_sign_in#upload-a-file).
 
 ---
 
