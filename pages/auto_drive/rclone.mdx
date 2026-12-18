@@ -88,7 +88,7 @@ The `Autonomys` provider sets everything else Auto Drive needs, so you don't nee
 - Server-side copies of any size in a single request.
 - `rclone purge` hides the current files instead of trying to delete every version.
 
-Always use the `s3.auto-drive.autonomys.xyz` endpoint. See [Legacy endpoint](#legacy-endpoint) if your config still points at `public.auto-drive.autonomys.xyz/s3`.
+Always use the `s3.auto-drive.autonomys.xyz` endpoint. The older `public.auto-drive.autonomys.xyz/s3` endpoint is retired. If your config still points at it, see [Endpoint has moved](#endpoint-has-moved-410-endpointmoved).
 
 For local development against a self-hosted Auto Drive instance, keep `provider = Autonomys` and type your own endpoint at the endpoint prompt:
 
@@ -749,17 +749,25 @@ rclone copy ./files/ autodrive:my-archive/ --ignore-checksum
 
 Objects uploaded after the MD5 ETag feature do not need this flag.
 
-### Legacy endpoint
+### Endpoint has moved (410 EndpointMoved)
 
-**Symptoms:** Files stored with `Content-Encoding: gzip` download decompressed or fail their checksum, HTML files come back altered, or uploads of about 100 MB fail.
+**Symptom:**
 
-**Cause:** Your remote uses the older endpoint `https://public.auto-drive.autonomys.xyz/s3`. It still works for existing clients, but it runs through a CDN that can change responses and limits upload size.
+```
+ListObjectsV2, ... StatusCode: 410, ... EndpointMoved: This host no longer serves the S3 API. Use https://s3.auto-drive.autonomys.xyz as the endpoint.
+```
 
-**Fix:** Switch to the dedicated S3 endpoint, which returns stored bytes exactly:
+A request without a response body, such as `HeadObject`, shows only `StatusCode: 410 ... Gone`. `rclone sync` or `rclone copy` into a folder can instead stop with `is a file not a directory`.
+
+**Cause:** Your remote uses the older endpoint `https://public.auto-drive.autonomys.xyz/s3`, which is retired and answers every request with `410 EndpointMoved`.
+
+**Fix:** Switch to the dedicated S3 endpoint:
 
 ```bash
-rclone config update autodrive endpoint s3.auto-drive.autonomys.xyz
+rclone config update autodrive endpoint https://s3.auto-drive.autonomys.xyz --no-output
 ```
+
+`--no-output` stops rclone printing the remote's settings, which include your API key. rclone v1.69 and earlier don't have the flag, so leave it out there. If you define the remote with environment variables, set `RCLONE_CONFIG_AUTODRIVE_ENDPOINT` to `s3.auto-drive.autonomys.xyz` instead.
 
 ### Upload fails with 413 EntityTooLarge
 
@@ -776,8 +784,10 @@ rclone config update autodrive endpoint s3.auto-drive.autonomys.xyz
 **Fix:** Upgrade to rclone v1.76.0 or later and switch to the named provider, or use `rclone delete` instead:
 
 ```bash
-rclone config update autodrive provider Autonomys
+rclone config update autodrive provider Autonomys --no-output
 ```
+
+`--no-output` stops rclone printing the remote's settings, which include your API key.
 
 ### Listing fails with "directory not found" (older rclone)
 
@@ -788,8 +798,10 @@ rclone config update autodrive provider Autonomys
 **Fix:** Switch to the named provider (rclone v1.76.0 and later), or set `list_version = 2`:
 
 ```bash
-rclone config update autodrive list_version 2
+rclone config update autodrive list_version 2 --no-output
 ```
+
+`--no-output` stops rclone printing the remote's settings, which include your API key. rclone v1.69 and earlier don't have the flag, so leave it out there.
 
 ### 503 Service Unavailable or SlowDown
 

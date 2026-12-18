@@ -291,7 +291,7 @@ Two other cases also return a retryable `503`: an object read moments after it w
 | --- | --- |
 | **Mainnet (public)** | `https://s3.auto-drive.autonomys.xyz` |
 
-> **Use the `s3.` endpoint.** The older `https://public.auto-drive.autonomys.xyz/s3` path still works for existing clients, but it runs through a CDN that can alter responses: it may decompress objects stored with `Content-Encoding: gzip`, change HTML content, and limit upload size. `https://s3.auto-drive.autonomys.xyz` returns stored bytes and headers exactly.
+> **Use the `s3.` endpoint.** The older `https://public.auto-drive.autonomys.xyz/s3` path is retired and answers every request with `410 EndpointMoved`. If an existing client still uses it, change its endpoint to `https://s3.auto-drive.autonomys.xyz`. For rclone, see [Endpoint has moved](/auto_drive/rclone#endpoint-has-moved-410-endpointmoved).
 
 ### Client Setup (AWS JS SDK)
 
