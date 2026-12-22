@@ -96,7 +96,7 @@ An object is a file or folder you uploaded. `{cid}` is its CID.
 
 > **Add `scope=user` to see only your own files.** Without it, `/objects/roots` and `/objects/search` return files from everyone on Auto-Drive.
 
-The lists take `limit` and `offset`, and answer with `rows` and `totalCount`.
+The `/objects/roots` lists take `limit` and `offset`, and answer with `rows` and `totalCount`. Search takes only `limit` (5 by default, up to 100) and answers with an array.
 
 Deleting hides an object on Auto-Drive. Its data stays on the network.
 
@@ -169,7 +169,7 @@ The last answer has the file's CID:
 { "cid": "bafkr6i…" }
 ```
 
-- **Split larger files into parts.** Repeat step 2 for each part, and count `index` up from 0. The SDK sends parts of 1 MiB.
+- **Split files over 200 MiB into parts.** Each part can be up to 200 MiB. Repeat step 2 for each part, and count `index` up from 0. The SDK sends parts of 1 MiB.
 - **Always send `uploadOptions`.** Use `null` unless you compressed or encrypted the file yourself before uploading it.
 - **To resume an upload**, call `GET /uploads/{uploadId}` and send only the parts missing from `receivedChunks`. Keep the same part size.
 
@@ -213,6 +213,7 @@ Errors are JSON, with the reason in `error`:
 | `403` | It belongs to someone else, or the key's scopes don't allow it |
 | `404` | It doesn't exist or was deleted. If the answer isn't JSON, check the URL, or the note on [buying credits](#credits). |
 | `409` | The upload is being completed by another request. Try again later. |
+| `413` | A part of the upload is over 200 MiB. Send smaller parts. |
 | `500`, `503` | Something went wrong on our side. Try again later. |
 
 Some errors have a code in `error` and the reason in `message`.
@@ -220,6 +221,6 @@ Some errors have a code in `error` and the reason in `message`.
 ## Limits
 
 - **Uploads:** accounts get free uploads every month, usually 20 MB. Buy more with [AI3](/auto_drive/pay_with_ai3) or [USDC](/auto_drive/pay_with_usdc).
-- **Downloads:** files of up to 100 MiB are free when you download them without a key. Downloads with a key use your account's download allowance, which purchased credits don't add to.
+- **Downloads:** files of up to 100 MiB are free when you download them by CID without a key. Downloads with a key use your account's download allowance, which purchased credits don't add to. Downloads through a public download ID use the publisher's download allowance.
 
 `GET /accounts/@me` shows what your account has left. `pendingUploadCredits` and `pendingDownloadCredits` are the remaining bytes.
